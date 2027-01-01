@@ -2,14 +2,14 @@
   <img src="assets/qanvyr.png" alt="Qanvyr" width="370">
 </h1>
 
-<p align="center"><strong>A post-quantum permissioned blockchain research platform built on Hyperledger Besu</strong></p>
+<p align="center"><strong>A post-quantum permissioned blockchain built on Hyperledger Besu</strong></p>
 
 <p align="center">
   <a href="#architecture"><img alt="Consensus: QBFT" src="https://img.shields.io/badge/consensus-QBFT-2458D3"></a>
   <a href="client/v3/PROTOCOL.md"><img alt="Signatures: ML-DSA-65" src="https://img.shields.io/badge/signatures-ML--DSA--65-1669BD"></a>
   <a href="client/v4/README.md"><img alt="Transport: hybrid TLS 1.3" src="https://img.shields.io/badge/transport-hybrid_TLS_1.3-007D78"></a>
   <a href="#quick-start"><img alt="Besu 26.12.1" src="https://img.shields.io/badge/Besu-26.12.1-34476B"></a>
-  <a href="#research-scope"><img alt="Status: experimental" src="https://img.shields.io/badge/status-experimental-A75A0A"></a>
+  <a href="#deployment-limits"><img alt="Status: experimental" src="https://img.shields.io/badge/status-experimental-A75A0A"></a>
 </p>
 
 <p align="center">
@@ -20,7 +20,7 @@
   <a href="client/sdk/README.md">SDK</a>
 </p>
 
-Qanvyr lets developers study how post-quantum signatures change the cost of running a permissioned Ethereum network. It combines account authentication, validator signatures and authenticated peer connections in one experimental [Besu](https://github.com/besu-eth/besu) client. The EVM runs Solidity contracts while the client handles the new transaction format.
+Qanvyr runs Solidity smart contracts on a network of authorized peers. Accounts sign transactions with ML-DSA-65 and can rotate keys without changing addresses. Validators use ML-DSA-65 to sign QBFT messages and commit seals. Hybrid TLS 1.3 protects connections between peers.
 
 ## Architecture
 
@@ -69,7 +69,7 @@ Two JVMs exchanged 40 frames per mode over pipes. Counts include TLS handshakes 
 
 [Benchmark methodology and reproduction](client/benchmarks/scale/README.md) · [Raw TLS measurements](client/benchmarks/scale/results/encrypted.json) · [Relay experiments](client/benchmarks/relay-results/README.md)
 
-## Research scope
+## Deployment limits
 
 > [!IMPORTANT]
 > Use a fresh, isolated network with disposable keys and synthetic assets. The current profile retains classical RLPx inside TLS and uses EC certificates. Changing the validator committee requires a new profile. The client has not been qualified for production or live chain migration.
