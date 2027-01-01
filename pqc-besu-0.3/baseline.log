@@ -1,0 +1,13 @@
+baseline
+2026-12-28 15:48:22.178+0530 | main | INFO  | GenerateBlockchainConfig | Generating 4 nodes keys.
+2026-12-28 15:48:22.180+0530 | main | INFO  | GenerateBlockchainConfig | Generating keypair for node 0.
+2026-12-28 15:48:22.940+0530 | main | INFO  | GenerateBlockchainConfig | Generating keypair for node 1.
+2026-12-28 15:48:22.945+0530 | main | INFO  | GenerateBlockchainConfig | Generating keypair for node 2.
+2026-12-28 15:48:22.947+0530 | main | INFO  | GenerateBlockchainConfig | Generating keypair for node 3.
+2026-12-28 15:48:22.951+0530 | main | INFO  | GenerateBlockchainConfig | Generating QBFT extra data.
+2026-12-28 15:48:22.957+0530 | main | INFO  | GenerateBlockchainConfig | Writing genesis file.
+four validators producing blocks
+valid {'jsonrpc': '2.0', 'id': 1, 'result': '0x4ecac685df1477c688920ff16b6b3f1d07d7be1d6214387198b04dd25f3fcd34'}
+gas used 21000
+replay {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32001, 'message': 'Nonce too low'}}
+PASS all nodes, balance 125, sender nonce 1, block 0xb4093fffc84be6255612af6fe1078b62e6f9e58672773a7fd60aa225e4d0dccf

@@ -1,0 +1,6 @@
+ML-DSA-65 proof=3309 wire=3378 sign_ms_p50/p95=3.165/4.957
+SLH-DSA-SHA2-128S proof=7856 wire=7925 sign_ms_p50/p95=818.149/872.220
+SLH-DSA-SHA2-128F proof=17088 wire=17157 sign_ms_p50/p95=39.332/43.497
+ML-DSA-65 verify_ms_p50/p95=0.392/0.628 roundtrip/negative checks PASS
+SLH-DSA-SHA2-128S verify_ms_p50/p95=1.180/1.645 roundtrip/negative checks PASS
+SLH-DSA-SHA2-128F verify_ms_p50/p95=2.378/3.656 roundtrip/negative checks PASS

@@ -1,0 +1,374 @@
+--- a/datatypes/src/main/java/org/hyperledger/besu/datatypes/TransactionType.java
++++ b/datatypes/src/main/java/org/hyperledger/besu/datatypes/TransactionType.java
+@@ -29,10 +29,10 @@
+   /** Blob transaction type. */
+   BLOB(0x03),
+   /** Eip7702 transaction type. */
+-  DELEGATE_CODE(0x04);
++  DELEGATE_CODE(0x04), PQ(0x72);
+ 
+   private static final Set<TransactionType> ACCESS_LIST_SUPPORTED_TRANSACTION_TYPES =
+-      EnumSet.of(ACCESS_LIST, EIP1559, BLOB, DELEGATE_CODE);
++      EnumSet.of(ACCESS_LIST, EIP1559, BLOB, DELEGATE_CODE, PQ);
+ 
+   private static final Set<TransactionType> LEGACY_FEE_MARKET_TRANSACTION_TYPES =
+       EnumSet.of(FRONTIER, ACCESS_LIST);
+@@ -52,7 +52,7 @@
+       new TransactionType[Byte.toUnsignedInt(MAX_LEGACY_TX_OPAQUE_BYTE) + 1];
+ 
+   private static final TransactionType[] transactionTypeByEthSerializedType =
+-      new TransactionType[values().length];
++      new TransactionType[128];
+ 
+   static {
+     EnumSet.allOf(TransactionType.class).stream()
+--- a/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/core/Transaction.java
++++ b/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/core/Transaction.java
+@@ -144,6 +144,8 @@
+   private final Optional<BlobsWithCommitments> blobsWithCommitments;
+   private final Optional<List<CodeDelegation>> maybeCodeDelegationList;
+ 
++  private Bytes pqProof = Bytes.EMPTY;
++  public Bytes pqProof() { return pqProof; }
+   private final Optional<Bytes> rawRlp;
+ 
+   public static Builder builder() {
+@@ -935,7 +937,7 @@
+     final Bytes preimage =
+         switch (transactionType) {
+           case FRONTIER -> frontierPreimage(nonce, gasPrice, gasLimit, to, value, payload, chainId);
+-          case EIP1559 ->
++          case EIP1559, PQ ->
+               eip1559Preimage(
+                   nonce,
+                   maxPriorityFeePerGas,
+@@ -1170,7 +1172,7 @@
+         && Objects.equals(this.maxFeePerBlobGas, that.maxFeePerBlobGas)
+         && this.nonce == that.nonce
+         && Objects.equals(this.payload, that.payload)
+-        && Objects.equals(this.signature, that.signature)
++        && Objects.equals(this.pqProof,that.pqProof) && Objects.equals(this.signature, that.signature)
+         && Objects.equals(this.to, that.to)
+         && Objects.equals(this.value, that.value)
+         && Objects.equals(this.getV(), that.getV());
+@@ -1376,6 +1378,7 @@
+             sizeForBlockInclusion);
+ 
+     // copy also the computed fields, to avoid to recompute them
++    copiedTx.pqProof = pqProof.copy();
+     copiedTx.sender = this.sender;
+     copiedTx.hashNoSignature = this.hashNoSignature;
+ 
+@@ -1434,6 +1437,8 @@
+     private BlobsWithCommitments blobsWithCommitments;
+     protected Optional<List<CodeDelegation>> codeDelegationAuthorizations = Optional.empty();
+     protected Bytes rawRlp = null;
++    private Bytes pqProof = Bytes.EMPTY;
++    public Builder pqProof(Bytes proof) { pqProof=proof.copy(); return this; }
+     private Optional<Hash> hash = Optional.empty();
+     private int sizeForAnnouncement = -1;
+     private int sizeForEth72Announcement = -1;
+@@ -1449,7 +1454,7 @@
+       this.gasLimit = toCopy.gasLimit;
+       this.to = toCopy.to;
+       this.value = toCopy.value;
+-      this.signature = toCopy.signature;
++      this.signature = toCopy.signature; this.pqProof=toCopy.pqProof;
+       this.payload = toCopy.payload;
+       this.accessList = toCopy.maybeAccessList;
+       this.sender = toCopy.sender;
+@@ -1594,7 +1599,7 @@
+ 
+     public Transaction build() {
+       if (transactionType == null) guessType();
+-      return new Transaction(
++      Transaction built = new Transaction(
+           false,
+           transactionType,
+           nonce,
+@@ -1618,6 +1623,8 @@
+           sizeForAnnouncement,
+           sizeForEth72Announcement,
+           sizeForBlockInclusion);
++      built.pqProof=pqProof;
++      return built;
+     }
+ 
+     public Transaction signAndBuild(final KeyPair keys) {
+--- a/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/core/encoding/TransactionEncoder.java
++++ b/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/core/encoding/TransactionEncoder.java
+@@ -38,6 +38,7 @@
+ 
+   private static final ImmutableMap<TransactionType, Encoder> TYPED_TRANSACTION_ENCODERS =
+       ImmutableMap.of(
++          TransactionType.PQ, NativePQ::encode,
+           TransactionType.ACCESS_LIST,
+           AccessListTransactionEncoder::encode,
+           TransactionType.EIP1559,
+--- a/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/core/encoding/TransactionDecoder.java
++++ b/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/core/encoding/TransactionDecoder.java
+@@ -37,6 +37,7 @@
+   private static final EnumMap<TransactionType, Decoder> TRANSACTION_DECODERS =
+       new EnumMap<>(
+           Map.of(
++              TransactionType.PQ, NativePQ::decode,
+               TransactionType.FRONTIER, FrontierTransactionDecoder::decode,
+               TransactionType.ACCESS_LIST, AccessListTransactionDecoder::decode,
+               TransactionType.EIP1559, EIP1559TransactionDecoder::decode,
+--- a/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/transaction/TransactionSimulator.java
++++ b/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/transaction/TransactionSimulator.java
+@@ -79,6 +79,12 @@
+       Suppliers.memoize(SignatureAlgorithmFactory::getInstance);
+ 
+   // Dummy signature for transactions to not fail being processed.
++  private static final ScopedValue<Transaction> SIMULATED = ScopedValue.newInstance();
++
++  public static boolean isSyntheticCall(final Transaction tx) {
++    return SIMULATED.isBound() && SIMULATED.get() == tx;
++  }
++
+   private static final SECPSignature FAKE_SIGNATURE =
+       SIGNATURE_ALGORITHM
+           .get()
+@@ -583,7 +589,7 @@
+ 
+     final Transaction transaction = maybeTransaction.get();
+     final TransactionProcessingResult result =
+-        transactionProcessor.processTransaction(
++        ScopedValue.where(SIMULATED, transaction).call(() -> transactionProcessor.processTransaction(
+             updater,
+             blockHeaderToProcess,
+             transaction,
+@@ -592,7 +598,7 @@
+             blockHashLookup,
+             transactionValidationParams,
+             blobGasPrice,
+-            accessLocationTracker);
++            accessLocationTracker));
+ 
+     return Optional.of(new TransactionSimulatorResult(transaction, result));
+   }
+--- a/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/MainnetTransactionValidator.java
++++ b/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/MainnetTransactionValidator.java
+@@ -97,7 +97,7 @@
+     }
+ 
+     final TransactionType transactionType = transaction.getType();
+-    if (!acceptedTransactionTypes.contains(transactionType)) {
++    if (transactionType == TransactionType.PQ ? !acceptedTransactionTypes.contains(TransactionType.EIP1559) : (!org.hyperledger.besu.ethereum.transaction.TransactionSimulator.isSyntheticCall(transaction) || !acceptedTransactionTypes.contains(transactionType))) {
+       return ValidationResult.invalid(
+           TransactionInvalidReason.INVALID_TRANSACTION_FORMAT,
+           String.format(
+@@ -261,7 +261,7 @@
+             gasCalculator.delegateCodeGasCost(transaction.codeDelegationListSize()));
+     final long intrinsicGasCostOrFloor =
+         Math.max(
+-            gasCalculator.transactionIntrinsicGasCost(transaction, baselineGas),
++            gasCalculator.transactionIntrinsicGasCost(transaction, baselineGas) + org.hyperledger.besu.ethereum.core.encoding.NativePQ.charge(transaction),
+             gasCalculator.transactionFloorCost(transaction));
+ 
+     // EIP-8037: cap max(intrinsic_execution, calldata_floor) rather than tx.gas itself.
+@@ -398,6 +398,11 @@
+           "replay protected signatures is not supported");
+     }
+ 
++    if (transaction.getType()==TransactionType.PQ) {
++      if (!org.hyperledger.besu.ethereum.core.encoding.NativePQ.verify(transaction)) return ValidationResult.invalid(
++          TransactionInvalidReason.INVALID_SIGNATURE,"PQ proof rejected");
++      return ValidationResult.valid();
++    }
+     final SECPSignature signature = transaction.getSignature();
+     final BigInteger halfCurveOrder = SignatureAlgorithmFactory.getInstance().getHalfCurveOrder();
+     if (disallowSignatureMalleability && signature.getS().compareTo(halfCurveOrder) > 0) {
+--- a/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/MainnetTransactionProcessor.java
++++ b/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/MainnetTransactionProcessor.java
+@@ -233,6 +233,10 @@
+         return TransactionProcessingResult.invalid(validationResult);
+       }
+ 
++      if (!org.hyperledger.besu.ethereum.transaction.TransactionSimulator.isSyntheticCall(transaction) && !org.hyperledger.besu.ethereum.core.encoding.NativePQ.stateValid(transaction, worldState)) {
++        return TransactionProcessingResult.invalid(ValidationResult.invalid(
++            TransactionInvalidReason.INVALID_SIGNATURE, "PQ registry binding rejected"));
++      }
+       final Address senderAddress = transaction.getSender();
+       final MutableAccount sender = worldState.getOrCreateSenderAccount(senderAddress);
+       if (accessLocationTracker.isPresent()) {
+@@ -297,7 +301,7 @@
+       }
+ 
+       final long intrinsicExecutionGas =
+-          gasCalculator.transactionIntrinsicExecutionGas(transaction);
++          gasCalculator.transactionIntrinsicExecutionGas(transaction) + org.hyperledger.besu.ethereum.core.encoding.NativePQ.charge(transaction);
+       final var stateGasCalc = gasCalculator.stateGasCostCalculator();
+ 
+       // EIP-2780 charges every state-dependent cost at the top frame, so the intrinsic is
+@@ -665,6 +669,7 @@
+           0L);
+ 
+       topLevelSupport.settleSelfDestructs(worldState, effectiveSelfDestructs);
++      if (txSucceeded && transaction.getType() == org.hyperledger.besu.datatypes.TransactionType.PQ) org.hyperledger.besu.ethereum.core.encoding.NativePQ.applyOperation(transaction, worldState, blockHeader.getNumber());
+ 
+       if (clearEmptyAccounts) {
+         worldState.clearAccountsThatAreEmpty();
+--- a/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/AbstractBlockProcessor.java
++++ b/ethereum/core/src/main/java/org/hyperledger/besu/ethereum/mainnet/AbstractBlockProcessor.java
+@@ -235,7 +235,7 @@
+           .getPreExecutionProcessor()
+           .process(blockProcessingContext, preExecutionAccessLocationTracker);
+ 
+-      if (!context.isSequentialExecutionRequested()) {
++      if (!context.isSequentialExecutionRequested() && transactions.stream().noneMatch(t -> t.getType() == org.hyperledger.besu.datatypes.TransactionType.PQ)) {
+         parallelProcessor =
+             startParallelExecution(
+                 protocolContext,
+--- a/ethereum/eth/src/main/java/org/hyperledger/besu/ethereum/eth/transactions/PendingTransaction.java
++++ b/ethereum/eth/src/main/java/org/hyperledger/besu/ethereum/eth/transactions/PendingTransaction.java
+@@ -161,6 +161,7 @@
+           case FRONTIER -> computeFrontierMemorySize();
+           case ACCESS_LIST -> computeAccessListMemorySize();
+           case EIP1559 -> computeEIP1559MemorySize();
++          case PQ -> computeEIP1559MemorySize()+transaction.pqProof().size()+64;
+           case BLOB -> computeBlobMemorySize();
+           case DELEGATE_CODE -> computeDelegateCodeMemorySize();
+         }
+--- a/ethereum/eth/src/main/java/org/hyperledger/besu/ethereum/eth/transactions/TransactionPool.java
++++ b/ethereum/eth/src/main/java/org/hyperledger/besu/ethereum/eth/transactions/TransactionPool.java
+@@ -124,6 +124,7 @@
+   private final TransactionPoolConfiguration configuration;
+   private final AtomicBoolean isPoolEnabled = new AtomicBoolean(false);
+   private final Object enableDisableLock = new Object();
++  private final Object pqAdmissionLock = new Object();
+   private final TransactionEventNotifier eventNotifier;
+   private volatile OptionalLong subscribeConnectId = OptionalLong.empty();
+   private final SaveRestoreManager saveRestoreManager = new SaveRestoreManager();
+@@ -265,6 +266,15 @@
+       ValidationResult<TransactionInvalidReason> result, Transaction pooledTransaction) {}
+ 
+   private AdditionOutcome addTransaction(
++      final Transaction baseTransaction,
++      final boolean isLocal,
++      final boolean hasPriority,
++      final byte score) {
++    synchronized (pqAdmissionLock) {
++      return addTransactionLocked(baseTransaction, isLocal, hasPriority, score);
++    }
++  }
++  private AdditionOutcome addTransactionLocked(
+       final Transaction baseTransaction,
+       final boolean isLocal,
+       final boolean hasPriority,
+@@ -460,11 +470,44 @@
+     }
+ 
+     reAddTransactions(e.getRemovedTransactions());
++    revalidatePqBindings();
+     LOG.atTrace()
+         .setMessage("Block added event {} processed in {}ms")
+         .addArgument(e)
+         .addArgument(() -> System.currentTimeMillis() - started)
+         .log();
++  }
++
++  // Serialize admission and revalidation so a head event cannot miss a concurrent old-key addition.
++  private void revalidatePqBindings() {
++    synchronized (pqAdmissionLock) {
++      final PendingTransactions pool = pendingTransactions;
++      try (final var worldState = protocolContext.getWorldStateArchive()
++          .getWorldState(withBlockHeaderAndNoUpdateNodeHead(protocolContext.getBlockchain().getChainHeadHeader()))
++          .orElseThrow()) {
++        revalidatePendingPqBindings(pool, worldState);
++      } catch (Exception ex) {
++        LOG.warn("PQ pending registry revalidation unavailable; clearing pool", ex);
++        pool.reset();
++      }
++    }
++  }
++
++  // Exposed for offline conformance with the actual layered pool. The block processor
++  // independently checks the exact transaction pre-state; this is only pool hygiene.
++  public static int revalidatePendingPqBindings(final PendingTransactions pool,
++      final org.hyperledger.besu.evm.worldstate.WorldView worldState) {
++    synchronized (pool) {
++      final var stale = pool.getPendingTransactions().stream()
++          .filter(p -> !org.hyperledger.besu.ethereum.core.encoding.NativePQ.stateValid(p.getTransaction(), worldState))
++          .sorted((a,b) -> Long.compareUnsigned(b.getTransaction().getNonce(), a.getTransaction().getNonce()))
++          .toList();
++      if (!stale.isEmpty()) {
++        if (pool.requiresDelegationLimits()) pool.removeInvalidated(stale);
++        else pool.reset();
++      }
++      return stale.size();
++    }
+   }
+ 
+   private void manageDeepChainReorg(final BlockAddedEvent e, final FeeMarket feeMarket) {
+@@ -691,6 +734,9 @@
+             .orElseThrow()) {
+       if (worldState instanceof BonsaiWorldState bonsaiWorldState) {
+         bonsaiWorldState.disableCacheMerkleTrieLoader();
++      }
++      if (!org.hyperledger.besu.ethereum.core.encoding.NativePQ.stateValid(transaction, worldState)) {
++        return ValidationResultAndAccount.invalid(TransactionInvalidReason.INVALID_SIGNATURE, "PQ registry binding rejected");
+       }
+       final Account senderAccount = worldState.get(transaction.getSender());
+       return new ValidationResultAndAccount(
+--- a/ethereum/api/src/main/java/org/hyperledger/besu/ethereum/api/jsonrpc/internal/results/TransactionBaseResult.java
++++ b/ethereum/api/src/main/java/org/hyperledger/besu/ethereum/api/jsonrpc/internal/results/TransactionBaseResult.java
+@@ -86,6 +86,10 @@
+   private final String v;
+   private final String r;
+   private final String s;
++  private final String pqKeyVersion;
++  private final String pqOperation;
++  private final String pqNetwork;
++  private final String pqKeyCommitment;
+ 
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   private final List<String> versionedHashes;
+@@ -129,7 +133,7 @@
+       this.v = Quantity.create(transaction.getV());
+     } else {
+       this.type = Quantity.create(transactionType.getSerializedType());
+-      this.yParity = Quantity.create(transaction.getYParity());
++      this.yParity = transactionType == TransactionType.PQ ? null : Quantity.create(transaction.getYParity());
+       this.v =
+           (transactionType == TransactionType.ACCESS_LIST
+                   || transactionType == TransactionType.EIP1559
+@@ -139,8 +143,13 @@
+               : null;
+     }
+     this.value = Quantity.create(transaction.getValue());
+-    this.r = Quantity.create(transaction.getR());
+-    this.s = Quantity.create(transaction.getS());
++    final boolean isPq = transactionType == TransactionType.PQ;
++    this.r = isPq ? null : Quantity.create(transaction.getR());
++    this.s = isPq ? null : Quantity.create(transaction.getS());
++    this.pqKeyVersion = isPq ? org.hyperledger.besu.ethereum.core.encoding.NativePQ.keyVersion(transaction) : null;
++    this.pqOperation = isPq ? org.hyperledger.besu.ethereum.core.encoding.NativePQ.operation(transaction) : null;
++    this.pqNetwork = isPq ? org.hyperledger.besu.ethereum.core.encoding.NativePQ.network(transaction) : null;
++    this.pqKeyCommitment = isPq ? org.hyperledger.besu.ethereum.core.encoding.NativePQ.keyCommitment(transaction) : null;
+     this.versionedHashes =
+         transaction
+             .getVersionedHashes()
+@@ -239,11 +248,21 @@
+     return v;
+   }
+ 
++  @JsonInclude(JsonInclude.Include.NON_NULL)
++  @JsonGetter(value = "pqKeyVersion") public String getPqKeyVersion() { return pqKeyVersion; }
++  @JsonInclude(JsonInclude.Include.NON_NULL)
++  @JsonGetter(value = "pqOperation") public String getPqOperation() { return pqOperation; }
++  @JsonInclude(JsonInclude.Include.NON_NULL)
++  @JsonGetter(value = "pqNetwork") public String getPqNetwork() { return pqNetwork; }
++  @JsonInclude(JsonInclude.Include.NON_NULL)
++  @JsonGetter(value = "pqKeyCommitment") public String getPqKeyCommitment() { return pqKeyCommitment; }
++  @JsonInclude(JsonInclude.Include.NON_NULL)
+   @JsonGetter(value = "r")
+   public String getR() {
+     return r;
+   }
+ 
++  @JsonInclude(JsonInclude.Include.NON_NULL)
+   @JsonGetter(value = "s")
+   public String getS() {
+     return s;

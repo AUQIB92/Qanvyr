@@ -1,0 +1,14 @@
+[package]
+name = "pq-receipt"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+risc0-zkvm = { version = "=3.2.0", default-features = false, features = ["std","disable-dev-mode"] }
+borsh = "1"
+
+[workspace]
+resolver = "2"
+members = ["prover", "image"]
+default-members = ["."]
+exclude = ["guest"]

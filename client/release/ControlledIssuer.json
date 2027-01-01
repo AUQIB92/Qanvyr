@@ -1,0 +1,943 @@
+{
+  "compiler": "0.8.29+commit.ab55807c.Emscripten.clang",
+  "settings": {
+    "optimizer": {
+      "enabled": true,
+      "runs": 200
+    },
+    "evmVersion": "london",
+    "outputSelection": {
+      "*": {
+        "*": [
+          "abi",
+          "evm.bytecode.object",
+          "evm.deployedBytecode.object"
+        ]
+      }
+    }
+  },
+  "sources": {
+    "ControlledIssuer.sol": {
+      "content": "// SPDX-License-Identifier: MIT\npragma solidity 0.8.29;\n\nimport \"./AssetUnits.sol\";\n\n/// Deploys a new AssetUnits instance. No arbitrary external calls or key recovery override.\ncontract ControlledIssuer {\n    enum Action { Eligibility, Issue, Resume, ReplaceOfficer }\n    struct Request {\n        Action action;\n        address target;\n        uint256 value;\n        address maker;\n        uint64 expires;\n        uint64 epoch;\n    }\n    AssetUnits public immutable token;\n    address[3] public officers;\n    uint64 public epoch;\n    uint256 public nextId;\n    mapping(uint256 => Request) public requests;\n\n    event Proposed(uint256 indexed id, address indexed maker, Action action, address target,\n                   uint256 value, uint64 expires, uint64 epoch);\n    event Executed(uint256 indexed id, address indexed approver);\n    event Cancelled(uint256 indexed id, address indexed officer);\n    event EmergencyPause(address indexed officer, uint64 epoch);\n    event OfficerChanged(uint256 indexed slot, address indexed previous, address indexed replacement);\n\n    modifier officer() {\n        require(isOfficer(msg.sender), \"officer required\");\n        _;\n    }\n\n    constructor(address[3] memory initial, string memory name, string memory symbol,\n                bytes32 documentHash, uint256 cap) {\n        for(uint256 i; i<3; ++i) {\n            require(uint160(initial[i])>65535 && !isOfficer(initial[i]), \"officer\");\n            officers[i]=initial[i];\n        }\n        token=new AssetUnits(name,symbol,documentHash,cap);\n        token.setPaused(true);\n    }\n\n    function isOfficer(address who) public view returns(bool) {\n        return who==officers[0] || who==officers[1] || who==officers[2];\n    }\n\n    function propose(Action action,address target,uint256 value,uint64 expires)\n        external officer returns(uint256 id) {\n        require(expires>block.timestamp && expires<=block.timestamp+1 days, \"expiry\");\n        if(action==Action.Resume) {\n            require(target==address(0) && value==0 && token.paused(), \"resume\");\n        } else {\n            require(uint160(target)>65535 && target!=address(this) && target!=address(token),\"target\");\n            if(action==Action.Eligibility) require(value<=1,\"eligibility\");\n            if(action==Action.Issue) require(value>0 && token.eligible(target) && !token.paused(),\"issue\");\n            if(action==Action.ReplaceOfficer) require(value<3 && !isOfficer(target),\"replacement\");\n        }\n        id=++nextId;\n        requests[id]=Request(action,target,value,msg.sender,expires,epoch);\n        emit Proposed(id,msg.sender,action,target,value,expires,epoch);\n    }\n\n    function approve(uint256 id,bytes32 expected) external officer {\n        Request memory r=requests[id];\n        require(r.maker!=address(0) && r.maker!=msg.sender,\"second officer required\");\n        require(r.epoch==epoch && block.timestamp<r.expires,\"stale\");\n        require(expected==keccak256(abi.encode(block.chainid,address(this),id,r)),\"request mismatch\");\n        delete requests[id];\n        if(r.action==Action.Eligibility) {\n            token.setEligible(r.target,r.value==1);\n            // Changing eligibility invalidates outstanding issuance and resume requests.\n            ++epoch;\n        } else if(r.action==Action.Issue) {\n            token.issue(r.target,r.value);\n        } else if(r.action==Action.Resume) {\n            require(token.paused(),\"already active\");\n            token.setPaused(false);\n            ++epoch;\n        } else {\n            emit OfficerChanged(r.value,officers[r.value],r.target);\n            officers[r.value]=r.target;\n            ++epoch;\n        }\n        emit Executed(id,msg.sender);\n    }\n\n    function cancel(uint256 id) external officer {\n        require(requests[id].maker!=address(0),\"unknown\");\n        delete requests[id];\n        emit Cancelled(id,msg.sender);\n    }\n\n    function pause() external officer {\n        require(!token.paused(),\"already paused\");\n        token.setPaused(true);\n        emit EmergencyPause(msg.sender,++epoch);\n    }\n}\n"
+    },
+    "AssetUnits.sol": {
+      "content": "// SPDX-License-Identifier: MIT\npragma solidity 0.8.29;\n\nimport \"@openzeppelin/contracts/token/ERC20/ERC20.sol\";\n\n/// One deployment represents whole units of one demo asset.\ncontract AssetUnits is ERC20 {\n    address public immutable issuer;\n    bytes32 public immutable documentHash;\n    uint256 public immutable cap;\n    uint256 public issued;\n    mapping(address => bool) public eligible;\n    bool public paused;\n\n    event Eligibility(address indexed holder, bool allowed);\n    event PauseChanged(bool paused);\n    event Redeemed(address indexed holder, uint256 units);\n\n    modifier onlyIssuer() {\n        require(msg.sender == issuer, \"issuer only\");\n        _;\n    }\n\n    constructor(string memory name_, string memory symbol_, bytes32 digest, uint256 limit)\n        ERC20(name_, symbol_)\n    {\n        require(digest != 0 && limit > 0, \"invalid asset\");\n        issuer = msg.sender;\n        documentHash = digest;\n        cap = limit;\n    }\n\n    function decimals() public pure override returns (uint8) { return 0; }\n\n    function setEligible(address holder, bool allowed) external onlyIssuer {\n        require(holder != address(0), \"zero holder\");\n        eligible[holder] = allowed;\n        emit Eligibility(holder, allowed);\n    }\n\n    function setPaused(bool state) external onlyIssuer {\n        paused = state;\n        emit PauseChanged(state);\n    }\n\n    function issue(address to, uint256 units) external onlyIssuer {\n        require(units > 0 && units <= cap - issued, \"invalid issuance\");\n        issued += units;\n        _mint(to, units);\n    }\n\n    function redeem(uint256 units) external {\n        require(units > 0, \"zero redemption\");\n        _burn(msg.sender, units);\n        emit Redeemed(msg.sender, units);\n    }\n\n    function _update(address from, address to, uint256 units) internal override {\n        require(!paused, \"paused\");\n        require(from == address(0) || eligible[from], \"sender restricted\");\n        require(to == address(0) || eligible[to], \"recipient restricted\");\n        if (msg.sender != from && from != address(0))\n            require(eligible[msg.sender], \"operator restricted\");\n        super._update(from, to, units);\n    }\n}\n"
+    },
+    "@openzeppelin/contracts/token/ERC20/ERC20.sol": {
+      "content": "// SPDX-License-Identifier: MIT\n// OpenZeppelin Contracts (last updated v5.5.0) (token/ERC20/ERC20.sol)\n\npragma solidity ^0.8.20;\n\nimport {IERC20} from \"./IERC20.sol\";\nimport {IERC20Metadata} from \"./extensions/IERC20Metadata.sol\";\nimport {Context} from \"../../utils/Context.sol\";\nimport {IERC20Errors} from \"../../interfaces/draft-IERC6093.sol\";\n\n/**\n * @dev Implementation of the {IERC20} interface.\n *\n * This implementation is agnostic to the way tokens are created. This means\n * that a supply mechanism has to be added in a derived contract using {_mint}.\n *\n * TIP: For a detailed writeup see our guide\n * https://forum.openzeppelin.com/t/how-to-implement-erc20-supply-mechanisms/226[How\n * to implement supply mechanisms].\n *\n * The default value of {decimals} is 18. To change this, you should override\n * this function so it returns a different value.\n *\n * We have followed general OpenZeppelin Contracts guidelines: functions revert\n * instead returning `false` on failure. This behavior is nonetheless\n * conventional and does not conflict with the expectations of ERC-20\n * applications.\n */\nabstract contract ERC20 is Context, IERC20, IERC20Metadata, IERC20Errors {\n    mapping(address account => uint256) private _balances;\n\n    mapping(address account => mapping(address spender => uint256)) private _allowances;\n\n    uint256 private _totalSupply;\n\n    string private _name;\n    string private _symbol;\n\n    /**\n     * @dev Sets the values for {name} and {symbol}.\n     *\n     * Both values are immutable: they can only be set once during construction.\n     */\n    constructor(string memory name_, string memory symbol_) {\n        _name = name_;\n        _symbol = symbol_;\n    }\n\n    /**\n     * @dev Returns the name of the token.\n     */\n    function name() public view virtual returns (string memory) {\n        return _name;\n    }\n\n    /**\n     * @dev Returns the symbol of the token, usually a shorter version of the\n     * name.\n     */\n    function symbol() public view virtual returns (string memory) {\n        return _symbol;\n    }\n\n    /**\n     * @dev Returns the number of decimals used to get its user representation.\n     * For example, if `decimals` equals `2`, a balance of `505` tokens should\n     * be displayed to a user as `5.05` (`505 / 10 ** 2`).\n     *\n     * Tokens usually opt for a value of 18, imitating the relationship between\n     * Ether and Wei. This is the default value returned by this function, unless\n     * it's overridden.\n     *\n     * NOTE: This information is only used for _display_ purposes: it in\n     * no way affects any of the arithmetic of the contract, including\n     * {IERC20-balanceOf} and {IERC20-transfer}.\n     */\n    function decimals() public view virtual returns (uint8) {\n        return 18;\n    }\n\n    /// @inheritdoc IERC20\n    function totalSupply() public view virtual returns (uint256) {\n        return _totalSupply;\n    }\n\n    /// @inheritdoc IERC20\n    function balanceOf(address account) public view virtual returns (uint256) {\n        return _balances[account];\n    }\n\n    /**\n     * @dev See {IERC20-transfer}.\n     *\n     * Requirements:\n     *\n     * - `to` cannot be the zero address.\n     * - the caller must have a balance of at least `value`.\n     */\n    function transfer(address to, uint256 value) public virtual returns (bool) {\n        address owner = _msgSender();\n        _transfer(owner, to, value);\n        return true;\n    }\n\n    /// @inheritdoc IERC20\n    function allowance(address owner, address spender) public view virtual returns (uint256) {\n        return _allowances[owner][spender];\n    }\n\n    /**\n     * @dev See {IERC20-approve}.\n     *\n     * NOTE: If `value` is the maximum `uint256`, the allowance is not updated on\n     * `transferFrom`. This is semantically equivalent to an infinite approval.\n     *\n     * Requirements:\n     *\n     * - `spender` cannot be the zero address.\n     */\n    function approve(address spender, uint256 value) public virtual returns (bool) {\n        address owner = _msgSender();\n        _approve(owner, spender, value);\n        return true;\n    }\n\n    /**\n     * @dev See {IERC20-transferFrom}.\n     *\n     * Skips emitting an {Approval} event indicating an allowance update. This is not\n     * required by the ERC. See {xref-ERC20-_approve-address-address-uint256-bool-}[_approve].\n     *\n     * NOTE: Does not update the allowance if the current allowance\n     * is the maximum `uint256`.\n     *\n     * Requirements:\n     *\n     * - `from` and `to` cannot be the zero address.\n     * - `from` must have a balance of at least `value`.\n     * - the caller must have allowance for ``from``'s tokens of at least\n     * `value`.\n     */\n    function transferFrom(address from, address to, uint256 value) public virtual returns (bool) {\n        address spender = _msgSender();\n        _spendAllowance(from, spender, value);\n        _transfer(from, to, value);\n        return true;\n    }\n\n    /**\n     * @dev Moves a `value` amount of tokens from `from` to `to`.\n     *\n     * This internal function is equivalent to {transfer}, and can be used to\n     * e.g. implement automatic token fees, slashing mechanisms, etc.\n     *\n     * Emits a {Transfer} event.\n     *\n     * NOTE: This function is not virtual, {_update} should be overridden instead.\n     */\n    function _transfer(address from, address to, uint256 value) internal {\n        if (from == address(0)) {\n            revert ERC20InvalidSender(address(0));\n        }\n        if (to == address(0)) {\n            revert ERC20InvalidReceiver(address(0));\n        }\n        _update(from, to, value);\n    }\n\n    /**\n     * @dev Transfers a `value` amount of tokens from `from` to `to`, or alternatively mints (or burns) if `from`\n     * (or `to`) is the zero address. All customizations to transfers, mints, and burns should be done by overriding\n     * this function.\n     *\n     * Emits a {Transfer} event.\n     */\n    function _update(address from, address to, uint256 value) internal virtual {\n        if (from == address(0)) {\n            // Overflow check required: The rest of the code assumes that totalSupply never overflows\n            _totalSupply += value;\n        } else {\n            uint256 fromBalance = _balances[from];\n            if (fromBalance < value) {\n                revert ERC20InsufficientBalance(from, fromBalance, value);\n            }\n            unchecked {\n                // Overflow not possible: value <= fromBalance <= totalSupply.\n                _balances[from] = fromBalance - value;\n            }\n        }\n\n        if (to == address(0)) {\n            unchecked {\n                // Overflow not possible: value <= totalSupply or value <= fromBalance <= totalSupply.\n                _totalSupply -= value;\n            }\n        } else {\n            unchecked {\n                // Overflow not possible: balance + value is at most totalSupply, which we know fits into a uint256.\n                _balances[to] += value;\n            }\n        }\n\n        emit Transfer(from, to, value);\n    }\n\n    /**\n     * @dev Creates a `value` amount of tokens and assigns them to `account`, by transferring it from address(0).\n     * Relies on the `_update` mechanism\n     *\n     * Emits a {Transfer} event with `from` set to the zero address.\n     *\n     * NOTE: This function is not virtual, {_update} should be overridden instead.\n     */\n    function _mint(address account, uint256 value) internal {\n        if (account == address(0)) {\n            revert ERC20InvalidReceiver(address(0));\n        }\n        _update(address(0), account, value);\n    }\n\n    /**\n     * @dev Destroys a `value` amount of tokens from `account`, lowering the total supply.\n     * Relies on the `_update` mechanism.\n     *\n     * Emits a {Transfer} event with `to` set to the zero address.\n     *\n     * NOTE: This function is not virtual, {_update} should be overridden instead\n     */\n    function _burn(address account, uint256 value) internal {\n        if (account == address(0)) {\n            revert ERC20InvalidSender(address(0));\n        }\n        _update(account, address(0), value);\n    }\n\n    /**\n     * @dev Sets `value` as the allowance of `spender` over the `owner`'s tokens.\n     *\n     * This internal function is equivalent to `approve`, and can be used to\n     * e.g. set automatic allowances for certain subsystems, etc.\n     *\n     * Emits an {Approval} event.\n     *\n     * Requirements:\n     *\n     * - `owner` cannot be the zero address.\n     * - `spender` cannot be the zero address.\n     *\n     * Overrides to this logic should be done to the variant with an additional `bool emitEvent` argument.\n     */\n    function _approve(address owner, address spender, uint256 value) internal {\n        _approve(owner, spender, value, true);\n    }\n\n    /**\n     * @dev Variant of {_approve} with an optional flag to enable or disable the {Approval} event.\n     *\n     * By default (when calling {_approve}) the flag is set to true. On the other hand, approval changes made by\n     * `_spendAllowance` during the `transferFrom` operation sets the flag to false. This saves gas by not emitting any\n     * `Approval` event during `transferFrom` operations.\n     *\n     * Anyone who wishes to continue emitting `Approval` events on the `transferFrom` operation can force the flag to\n     * true using the following override:\n     *\n     * ```solidity\n     * function _approve(address owner, address spender, uint256 value, bool) internal virtual override {\n     *     super._approve(owner, spender, value, true);\n     * }\n     * ```\n     *\n     * Requirements are the same as {_approve}.\n     */\n    function _approve(address owner, address spender, uint256 value, bool emitEvent) internal virtual {\n        if (owner == address(0)) {\n            revert ERC20InvalidApprover(address(0));\n        }\n        if (spender == address(0)) {\n            revert ERC20InvalidSpender(address(0));\n        }\n        _allowances[owner][spender] = value;\n        if (emitEvent) {\n            emit Approval(owner, spender, value);\n        }\n    }\n\n    /**\n     * @dev Updates `owner`'s allowance for `spender` based on spent `value`.\n     *\n     * Does not update the allowance value in case of infinite allowance.\n     * Revert if not enough allowance is available.\n     *\n     * Does not emit an {Approval} event.\n     */\n    function _spendAllowance(address owner, address spender, uint256 value) internal virtual {\n        uint256 currentAllowance = allowance(owner, spender);\n        if (currentAllowance < type(uint256).max) {\n            if (currentAllowance < value) {\n                revert ERC20InsufficientAllowance(spender, currentAllowance, value);\n            }\n            unchecked {\n                _approve(owner, spender, currentAllowance - value, false);\n            }\n        }\n    }\n}\n"
+    },
+    "@openzeppelin/contracts/token/ERC20/IERC20.sol": {
+      "content": "// SPDX-License-Identifier: MIT\n// OpenZeppelin Contracts (last updated v5.4.0) (token/ERC20/IERC20.sol)\n\npragma solidity >=0.4.16;\n\n/**\n * @dev Interface of the ERC-20 standard as defined in the ERC.\n */\ninterface IERC20 {\n    /**\n     * @dev Emitted when `value` tokens are moved from one account (`from`) to\n     * another (`to`).\n     *\n     * Note that `value` may be zero.\n     */\n    event Transfer(address indexed from, address indexed to, uint256 value);\n\n    /**\n     * @dev Emitted when the allowance of a `spender` for an `owner` is set by\n     * a call to {approve}. `value` is the new allowance.\n     */\n    event Approval(address indexed owner, address indexed spender, uint256 value);\n\n    /**\n     * @dev Returns the value of tokens in existence.\n     */\n    function totalSupply() external view returns (uint256);\n\n    /**\n     * @dev Returns the value of tokens owned by `account`.\n     */\n    function balanceOf(address account) external view returns (uint256);\n\n    /**\n     * @dev Moves a `value` amount of tokens from the caller's account to `to`.\n     *\n     * Returns a boolean value indicating whether the operation succeeded.\n     *\n     * Emits a {Transfer} event.\n     */\n    function transfer(address to, uint256 value) external returns (bool);\n\n    /**\n     * @dev Returns the remaining number of tokens that `spender` will be\n     * allowed to spend on behalf of `owner` through {transferFrom}. This is\n     * zero by default.\n     *\n     * This value changes when {approve} or {transferFrom} are called.\n     */\n    function allowance(address owner, address spender) external view returns (uint256);\n\n    /**\n     * @dev Sets a `value` amount of tokens as the allowance of `spender` over the\n     * caller's tokens.\n     *\n     * Returns a boolean value indicating whether the operation succeeded.\n     *\n     * IMPORTANT: Beware that changing an allowance with this method brings the risk\n     * that someone may use both the old and the new allowance by unfortunate\n     * transaction ordering. One possible solution to mitigate this race\n     * condition is to first reduce the spender's allowance to 0 and set the\n     * desired value afterwards:\n     * https://github.com/ethereum/EIPs/issues/20#issuecomment-263524729\n     *\n     * Emits an {Approval} event.\n     */\n    function approve(address spender, uint256 value) external returns (bool);\n\n    /**\n     * @dev Moves a `value` amount of tokens from `from` to `to` using the\n     * allowance mechanism. `value` is then deducted from the caller's\n     * allowance.\n     *\n     * Returns a boolean value indicating whether the operation succeeded.\n     *\n     * Emits a {Transfer} event.\n     */\n    function transferFrom(address from, address to, uint256 value) external returns (bool);\n}\n"
+    },
+    "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol": {
+      "content": "// SPDX-License-Identifier: MIT\n// OpenZeppelin Contracts (last updated v5.4.0) (token/ERC20/extensions/IERC20Metadata.sol)\n\npragma solidity >=0.6.2;\n\nimport {IERC20} from \"../IERC20.sol\";\n\n/**\n * @dev Interface for the optional metadata functions from the ERC-20 standard.\n */\ninterface IERC20Metadata is IERC20 {\n    /**\n     * @dev Returns the name of the token.\n     */\n    function name() external view returns (string memory);\n\n    /**\n     * @dev Returns the symbol of the token.\n     */\n    function symbol() external view returns (string memory);\n\n    /**\n     * @dev Returns the decimals places of the token.\n     */\n    function decimals() external view returns (uint8);\n}\n"
+    },
+    "@openzeppelin/contracts/utils/Context.sol": {
+      "content": "// SPDX-License-Identifier: MIT\n// OpenZeppelin Contracts (last updated v5.0.1) (utils/Context.sol)\n\npragma solidity ^0.8.20;\n\n/**\n * @dev Provides information about the current execution context, including the\n * sender of the transaction and its data. While these are generally available\n * via msg.sender and msg.data, they should not be accessed in such a direct\n * manner, since when dealing with meta-transactions the account sending and\n * paying for execution may not be the actual sender (as far as an application\n * is concerned).\n *\n * This contract is only required for intermediate, library-like contracts.\n */\nabstract contract Context {\n    function _msgSender() internal view virtual returns (address) {\n        return msg.sender;\n    }\n\n    function _msgData() internal view virtual returns (bytes calldata) {\n        return msg.data;\n    }\n\n    function _contextSuffixLength() internal view virtual returns (uint256) {\n        return 0;\n    }\n}\n"
+    },
+    "@openzeppelin/contracts/interfaces/draft-IERC6093.sol": {
+      "content": "// SPDX-License-Identifier: MIT\n// OpenZeppelin Contracts (last updated v5.5.0) (interfaces/draft-IERC6093.sol)\n\npragma solidity >=0.8.4;\n\n/**\n * @dev Standard ERC-20 Errors\n * Interface of the https://eips.ethereum.org/EIPS/eip-6093[ERC-6093] custom errors for ERC-20 tokens.\n */\ninterface IERC20Errors {\n    /**\n     * @dev Indicates an error related to the current `balance` of a `sender`. Used in transfers.\n     * @param sender Address whose tokens are being transferred.\n     * @param balance Current balance for the interacting account.\n     * @param needed Minimum amount required to perform a transfer.\n     */\n    error ERC20InsufficientBalance(address sender, uint256 balance, uint256 needed);\n\n    /**\n     * @dev Indicates a failure with the token `sender`. Used in transfers.\n     * @param sender Address whose tokens are being transferred.\n     */\n    error ERC20InvalidSender(address sender);\n\n    /**\n     * @dev Indicates a failure with the token `receiver`. Used in transfers.\n     * @param receiver Address to which tokens are being transferred.\n     */\n    error ERC20InvalidReceiver(address receiver);\n\n    /**\n     * @dev Indicates a failure with the `spender`’s `allowance`. Used in transfers.\n     * @param spender Address that may be allowed to operate on tokens without being their owner.\n     * @param allowance Amount of tokens a `spender` is allowed to operate with.\n     * @param needed Minimum amount required to perform a transfer.\n     */\n    error ERC20InsufficientAllowance(address spender, uint256 allowance, uint256 needed);\n\n    /**\n     * @dev Indicates a failure with the `approver` of a token to be approved. Used in approvals.\n     * @param approver Address initiating an approval operation.\n     */\n    error ERC20InvalidApprover(address approver);\n\n    /**\n     * @dev Indicates a failure with the `spender` to be approved. Used in approvals.\n     * @param spender Address that may be allowed to operate on tokens without being their owner.\n     */\n    error ERC20InvalidSpender(address spender);\n}\n\n/**\n * @dev Standard ERC-721 Errors\n * Interface of the https://eips.ethereum.org/EIPS/eip-6093[ERC-6093] custom errors for ERC-721 tokens.\n */\ninterface IERC721Errors {\n    /**\n     * @dev Indicates that an address can't be an owner. For example, `address(0)` is a forbidden owner in ERC-721.\n     * Used in balance queries.\n     * @param owner Address of the current owner of a token.\n     */\n    error ERC721InvalidOwner(address owner);\n\n    /**\n     * @dev Indicates a `tokenId` whose `owner` is the zero address.\n     * @param tokenId Identifier number of a token.\n     */\n    error ERC721NonexistentToken(uint256 tokenId);\n\n    /**\n     * @dev Indicates an error related to the ownership over a particular token. Used in transfers.\n     * @param sender Address whose tokens are being transferred.\n     * @param tokenId Identifier number of a token.\n     * @param owner Address of the current owner of a token.\n     */\n    error ERC721IncorrectOwner(address sender, uint256 tokenId, address owner);\n\n    /**\n     * @dev Indicates a failure with the token `sender`. Used in transfers.\n     * @param sender Address whose tokens are being transferred.\n     */\n    error ERC721InvalidSender(address sender);\n\n    /**\n     * @dev Indicates a failure with the token `receiver`. Used in transfers.\n     * @param receiver Address to which tokens are being transferred.\n     */\n    error ERC721InvalidReceiver(address receiver);\n\n    /**\n     * @dev Indicates a failure with the `operator`’s approval. Used in transfers.\n     * @param operator Address that may be allowed to operate on tokens without being their owner.\n     * @param tokenId Identifier number of a token.\n     */\n    error ERC721InsufficientApproval(address operator, uint256 tokenId);\n\n    /**\n     * @dev Indicates a failure with the `approver` of a token to be approved. Used in approvals.\n     * @param approver Address initiating an approval operation.\n     */\n    error ERC721InvalidApprover(address approver);\n\n    /**\n     * @dev Indicates a failure with the `operator` to be approved. Used in approvals.\n     * @param operator Address that may be allowed to operate on tokens without being their owner.\n     */\n    error ERC721InvalidOperator(address operator);\n}\n\n/**\n * @dev Standard ERC-1155 Errors\n * Interface of the https://eips.ethereum.org/EIPS/eip-6093[ERC-6093] custom errors for ERC-1155 tokens.\n */\ninterface IERC1155Errors {\n    /**\n     * @dev Indicates an error related to the current `balance` of a `sender`. Used in transfers.\n     * @param sender Address whose tokens are being transferred.\n     * @param balance Current balance for the interacting account.\n     * @param needed Minimum amount required to perform a transfer.\n     * @param tokenId Identifier number of a token.\n     */\n    error ERC1155InsufficientBalance(address sender, uint256 balance, uint256 needed, uint256 tokenId);\n\n    /**\n     * @dev Indicates a failure with the token `sender`. Used in transfers.\n     * @param sender Address whose tokens are being transferred.\n     */\n    error ERC1155InvalidSender(address sender);\n\n    /**\n     * @dev Indicates a failure with the token `receiver`. Used in transfers.\n     * @param receiver Address to which tokens are being transferred.\n     */\n    error ERC1155InvalidReceiver(address receiver);\n\n    /**\n     * @dev Indicates a failure with the `operator`’s approval. Used in transfers.\n     * @param operator Address that may be allowed to operate on tokens without being their owner.\n     * @param owner Address of the current owner of a token.\n     */\n    error ERC1155MissingApprovalForAll(address operator, address owner);\n\n    /**\n     * @dev Indicates a failure with the `approver` of a token to be approved. Used in approvals.\n     * @param approver Address initiating an approval operation.\n     */\n    error ERC1155InvalidApprover(address approver);\n\n    /**\n     * @dev Indicates a failure with the `operator` to be approved. Used in approvals.\n     * @param operator Address that may be allowed to operate on tokens without being their owner.\n     */\n    error ERC1155InvalidOperator(address operator);\n\n    /**\n     * @dev Indicates an array length mismatch between ids and values in a safeBatchTransferFrom operation.\n     * Used in batch transfers.\n     * @param idsLength Length of the array of token identifiers\n     * @param valuesLength Length of the array of token amounts\n     */\n    error ERC1155InvalidArrayLength(uint256 idsLength, uint256 valuesLength);\n}\n"
+    }
+  },
+  "contract": {
+    "abi": [
+      {
+        "inputs": [
+          {
+            "internalType": "address[3]",
+            "name": "initial",
+            "type": "address[3]"
+          },
+          {
+            "internalType": "string",
+            "name": "name",
+            "type": "string"
+          },
+          {
+            "internalType": "string",
+            "name": "symbol",
+            "type": "string"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "documentHash",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "uint256",
+            "name": "cap",
+            "type": "uint256"
+          }
+        ],
+        "stateMutability": "nonpayable",
+        "type": "constructor"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": true,
+            "internalType": "uint256",
+            "name": "id",
+            "type": "uint256"
+          },
+          {
+            "indexed": true,
+            "internalType": "address",
+            "name": "officer",
+            "type": "address"
+          }
+        ],
+        "name": "Cancelled",
+        "type": "event"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": true,
+            "internalType": "address",
+            "name": "officer",
+            "type": "address"
+          },
+          {
+            "indexed": false,
+            "internalType": "uint64",
+            "name": "epoch",
+            "type": "uint64"
+          }
+        ],
+        "name": "EmergencyPause",
+        "type": "event"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": true,
+            "internalType": "uint256",
+            "name": "id",
+            "type": "uint256"
+          },
+          {
+            "indexed": true,
+            "internalType": "address",
+            "name": "approver",
+            "type": "address"
+          }
+        ],
+        "name": "Executed",
+        "type": "event"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": true,
+            "internalType": "uint256",
+            "name": "slot",
+            "type": "uint256"
+          },
+          {
+            "indexed": true,
+            "internalType": "address",
+            "name": "previous",
+            "type": "address"
+          },
+          {
+            "indexed": true,
+            "internalType": "address",
+            "name": "replacement",
+            "type": "address"
+          }
+        ],
+        "name": "OfficerChanged",
+        "type": "event"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": true,
+            "internalType": "uint256",
+            "name": "id",
+            "type": "uint256"
+          },
+          {
+            "indexed": true,
+            "internalType": "address",
+            "name": "maker",
+            "type": "address"
+          },
+          {
+            "indexed": false,
+            "internalType": "enum ControlledIssuer.Action",
+            "name": "action",
+            "type": "uint8"
+          },
+          {
+            "indexed": false,
+            "internalType": "address",
+            "name": "target",
+            "type": "address"
+          },
+          {
+            "indexed": false,
+            "internalType": "uint256",
+            "name": "value",
+            "type": "uint256"
+          },
+          {
+            "indexed": false,
+            "internalType": "uint64",
+            "name": "expires",
+            "type": "uint64"
+          },
+          {
+            "indexed": false,
+            "internalType": "uint64",
+            "name": "epoch",
+            "type": "uint64"
+          }
+        ],
+        "name": "Proposed",
+        "type": "event"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "uint256",
+            "name": "id",
+            "type": "uint256"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "expected",
+            "type": "bytes32"
+          }
+        ],
+        "name": "approve",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "uint256",
+            "name": "id",
+            "type": "uint256"
+          }
+        ],
+        "name": "cancel",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "epoch",
+        "outputs": [
+          {
+            "internalType": "uint64",
+            "name": "",
+            "type": "uint64"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "address",
+            "name": "who",
+            "type": "address"
+          }
+        ],
+        "name": "isOfficer",
+        "outputs": [
+          {
+            "internalType": "bool",
+            "name": "",
+            "type": "bool"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "nextId",
+        "outputs": [
+          {
+            "internalType": "uint256",
+            "name": "",
+            "type": "uint256"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "uint256",
+            "name": "",
+            "type": "uint256"
+          }
+        ],
+        "name": "officers",
+        "outputs": [
+          {
+            "internalType": "address",
+            "name": "",
+            "type": "address"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "pause",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "enum ControlledIssuer.Action",
+            "name": "action",
+            "type": "uint8"
+          },
+          {
+            "internalType": "address",
+            "name": "target",
+            "type": "address"
+          },
+          {
+            "internalType": "uint256",
+            "name": "value",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint64",
+            "name": "expires",
+            "type": "uint64"
+          }
+        ],
+        "name": "propose",
+        "outputs": [
+          {
+            "internalType": "uint256",
+            "name": "id",
+            "type": "uint256"
+          }
+        ],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "uint256",
+            "name": "",
+            "type": "uint256"
+          }
+        ],
+        "name": "requests",
+        "outputs": [
+          {
+            "internalType": "enum ControlledIssuer.Action",
+            "name": "action",
+            "type": "uint8"
+          },
+          {
+            "internalType": "address",
+            "name": "target",
+            "type": "address"
+          },
+          {
+            "internalType": "uint256",
+            "name": "value",
+            "type": "uint256"
+          },
+          {
+            "internalType": "address",
+            "name": "maker",
+            "type": "address"
+          },
+          {
+            "internalType": "uint64",
+            "name": "expires",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "epoch",
+            "type": "uint64"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "token",
+        "outputs": [
+          {
+            "internalType": "contract AssetUnits",
+            "name": "",
+            "type": "address"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      }
+    ],
+    "evm": {
+      "bytecode": {
+        "object": "60a060405234801561001057600080fd5b50604051612ad8380380612ad883398101604081905261002f916102f4565b60005b60038110156101125761ffff868260038110610050576100506103cf565b60200201516001600160a01b0316118015610087575061008586826003811061007b5761007b6103cf565b60200201516101b4565b155b6100c15760405162461bcd60e51b815260206004820152600760248201526637b33334b1b2b960c91b604482015260640160405180910390fd5b8581600381106100d3576100d36103cf565b6020020151600082600381106100eb576100eb6103cf565b0180546001600160a01b0319166001600160a01b0392909216919091179055600101610032565b5083838383604051610123906101fc565b6101309493929190610411565b604051809103906000f08015801561014c573d6000803e3d6000fd5b506001600160a01b031660808190526040516305b0e2cf60e21b8152600160048201526316c38b3c90602401600060405180830381600087803b15801561019257600080fd5b505af11580156101a6573d6000803e3d6000fd5b50505050505050505061044a565b600080546001600160a01b03838116911614806101de57506001546001600160a01b038381169116145b806101f657506002546001600160a01b038381169116145b92915050565b6111da806118fe83390190565b634e487b7160e01b600052604160045260246000fd5b604051606081016001600160401b038111828210171561024157610241610209565b60405290565b60005b8381101561026257818101518382015260200161024a565b50506000910152565b600082601f83011261027c57600080fd5b81516001600160401b0381111561029557610295610209565b604051601f8201601f19908116603f011681016001600160401b03811182821017156102c3576102c3610209565b6040528181528382016020018510156102db57600080fd5b6102ec826020830160208701610247565b949350505050565b600080600080600060e0868803121561030c57600080fd5b86601f87011261031b57600080fd5b61032361021f565b80606088018981111561033557600080fd5b885b818110156103645780516001600160a01b038116811461035657600080fd5b845260209384019301610337565b505190965090506001600160401b0381111561037f57600080fd5b61038b8882890161026b565b608088015190955090506001600160401b038111156103a957600080fd5b6103b58882890161026b565b60a088015160c09098015196999598509695949350505050565b634e487b7160e01b600052603260045260246000fd5b600081518084526103fd816020860160208601610247565b601f01601f19169290920160200192915050565b60808152600061042460808301876103e5565b828103602084015261043681876103e5565b604084019590955250506060015292915050565b6080516114536104ab600039600081816101f0015281816102db015281816103c1015281816104c60152818161053a0152818161095501528181610a2901528181610d8e01528181610e6c01528181610f060152610fd901526114536000f3fe608060405234801561001057600080fd5b506004361061009e5760003560e01c806381d12c581161006657806381d12c58146101355780638456cb59146101a5578063900cf0cf146101ad57806393cdd68b146101d8578063fc0c546a146101eb57600080fd5b8063323cccf2146100a357806340e58ee5146100c957806361b8ce8c146100de5780636816442d146100e75780636b291d9f1461010a575b600080fd5b6100b66100b1366004611138565b610212565b6040519081526020015b60405180910390f35b6100dc6100d7366004611199565b6107dc565b005b6100b660045481565b6100fa6100f53660046111b2565b6108c6565b60405190151581526020016100c0565b61011d610118366004611199565b61090e565b6040516001600160a01b0390911681526020016100c0565b610193610143366004611199565b600560205260009081526040902080546001820154600283015460039093015460ff8316936001600160a01b036101009094048416938116916001600160401b03600160a01b9092048216911686565b6040516100c09695949392919061120c565b6100dc61092e565b6003546101c0906001600160401b031681565b6040516001600160401b0390911681526020016100c0565b6100dc6101e636600461125c565b610afc565b61011d7f000000000000000000000000000000000000000000000000000000000000000081565b600061021d336108c6565b6102425760405162461bcd60e51b81526004016102399061127e565b60405180910390fd5b42826001600160401b031611801561026f575061026242620151806112be565b826001600160401b031611155b6102a45760405162461bcd60e51b815260206004820152600660248201526565787069727960d01b6044820152606401610239565b60028560038111156102b8576102b86111d4565b03610395576001600160a01b0384161580156102d2575082155b801561035b57507f00000000000000000000000000000000000000000000000000000000000000006001600160a01b0316635c975abb6040518163ffffffff1660e01b8152600401602060405180830381865afa158015610337573d6000803e3d6000fd5b505050506040513d601f19601f8201168201806040525081019061035b91906112d1565b6103905760405162461bcd60e51b8152602060048201526006602482015265726573756d6560d01b6044820152606401610239565b610659565b61ffff846001600160a01b03161180156103b857506001600160a01b0384163014155b80156103f657507f00000000000000000000000000000000000000000000000000000000000000006001600160a01b0316846001600160a01b031614155b61042b5760405162461bcd60e51b81526020600482015260066024820152651d185c99d95d60d21b6044820152606401610239565b600085600381111561043f5761043f6111d4565b036104835760018311156104835760405162461bcd60e51b815260206004820152600b60248201526a656c69676962696c69747960a81b6044820152606401610239565b6001856003811115610497576104976111d4565b036105f0576000831180156105315750604051630713b13960e01b81526001600160a01b0385811660048301527f00000000000000000000000000000000000000000000000000000000000000001690630713b13990602401602060405180830381865afa15801561050d573d6000803e3d6000fd5b505050506040513d601f19601f8201168201806040525081019061053191906112d1565b80156105bc57507f00000000000000000000000000000000000000000000000000000000000000006001600160a01b0316635c975abb6040518163ffffffff1660e01b8152600401602060405180830381865afa158015610596573d6000803e3d6000fd5b505050506040513d601f19601f820116820180604052508101906105ba91906112d1565b155b6105f05760405162461bcd60e51b8152602060048201526005602482015264697373756560d81b6044820152606401610239565b6003856003811115610604576106046111d4565b036106595760038310801561061f575061061d846108c6565b155b6106595760405162461bcd60e51b815260206004820152600b60248201526a1c995c1b1858d95b595b9d60aa1b6044820152606401610239565b600460008154610668906112f3565b91905081905590506040518060c0016040528086600381111561068d5761068d6111d4565b81526001600160a01b03861660208083019190915260408083018790523360608401526001600160401b0380871660808501526003805490911660a0909401939093526000858152600590925290208251815491929091839160ff19909116906001908490811115610701576107016111d4565b021790555060208201518154610100600160a81b0319166101006001600160a01b0392831602178255604080840151600184015560608401516002840180546080870151929094166001600160e01b031990941693909317600160a01b6001600160401b03928316021790925560a0909301516003928301805467ffffffffffffffff191691831691909117905590549151339284927f8655cdb341336ad864c56882ecdd89490918b1a3936239daedb8808914571d6f926107cc928b928b928b928b92169061130c565b60405180910390a3949350505050565b6107e5336108c6565b6108015760405162461bcd60e51b81526004016102399061127e565b6000818152600560205260409020600201546001600160a01b03166108525760405162461bcd60e51b81526020600482015260076024820152663ab735b737bbb760c91b6044820152606401610239565b60008181526005602052604080822080546001600160a81b0319168155600181018390556002810180546001600160e01b0319169055600301805467ffffffffffffffff1916905551339183917f26deca31ff8139a06c52453ce8985d34f7648a6d9af1d283c4063d052c355a0f9190a350565b600080546001600160a01b03838116911614806108f057506001546001600160a01b038381169116145b8061090857506002546001600160a01b038381169116145b92915050565b6000816003811061091e57600080fd5b01546001600160a01b0316905081565b610937336108c6565b6109535760405162461bcd60e51b81526004016102399061127e565b7f00000000000000000000000000000000000000000000000000000000000000006001600160a01b0316635c975abb6040518163ffffffff1660e01b8152600401602060405180830381865afa1580156109b1573d6000803e3d6000fd5b505050506040513d601f19601f820116820180604052508101906109d591906112d1565b15610a135760405162461bcd60e51b815260206004820152600e60248201526d185b1c9958591e481c185d5cd95960921b6044820152606401610239565b6040516305b0e2cf60e21b8152600160048201527f00000000000000000000000000000000000000000000000000000000000000006001600160a01b0316906316c38b3c90602401600060405180830381600087803b158015610a7557600080fd5b505af1158015610a89573d6000803e3d6000fd5b5050600380543393507f4e94554ef384c580430fa390132570d9fbdcf0c6415802a6712a2206007e68139250600090610aca906001600160401b0316611365565b82546001600160401b039182166101009390930a838102920219161790915560405190815260200160405180910390a2565b610b05336108c6565b610b215760405162461bcd60e51b81526004016102399061127e565b600082815260056020526040808220815160c081019092528054829060ff166003811115610b5157610b516111d4565b6003811115610b6257610b626111d4565b815281546001600160a01b03610100909104811660208301526001830154604083015260028301548082166060808501919091526001600160401b03600160a01b909204821660808501526003909401541660a090920191909152908201519192501615801590610be0575060608101516001600160a01b03163314155b610c2c5760405162461bcd60e51b815260206004820152601760248201527f7365636f6e64206f6666696365722072657175697265640000000000000000006044820152606401610239565b60035460a08201516001600160401b039081169116148015610c5a575080608001516001600160401b031642105b610c8e5760405162461bcd60e51b81526020600482015260056024820152647374616c6560d81b6044820152606401610239565b46308483604051602001610ca59493929190611390565b604051602081830303815290604052805190602001208214610cfc5760405162461bcd60e51b815260206004820152601060248201526f0e4cae2eacae6e840dad2e6dac2e8c6d60831b6044820152606401610239565b600083815260056020526040812080546001600160a81b0319168155600181018290556002810180546001600160e01b0319169055600301805467ffffffffffffffff1916905581516003811115610d5657610d566111d4565b03610e315760208101516040808301519051630a2719ab60e01b81526001600160a01b039283166004820152600190911460248201527f000000000000000000000000000000000000000000000000000000000000000090911690630a2719ab906044015b600060405180830381600087803b158015610dd557600080fd5b505af1158015610de9573d6000803e3d6000fd5b50506003805490925060009150610e08906001600160401b0316611365565b91906101000a8154816001600160401b0302191690836001600160401b031602179055506110ea565b600181516003811115610e4657610e466111d4565b03610eea576020810151604080830151905163219e412d60e21b81526001600160a01b037f0000000000000000000000000000000000000000000000000000000000000000169263867904b492610eb3926004016001600160a01b03929092168252602082015260400190565b600060405180830381600087803b158015610ecd57600080fd5b505af1158015610ee1573d6000803e3d6000fd5b505050506110ea565b600281516003811115610eff57610eff6111d4565b03611010577f00000000000000000000000000000000000000000000000000000000000000006001600160a01b0316635c975abb6040518163ffffffff1660e01b8152600401602060405180830381865afa158015610f62573d6000803e3d6000fd5b505050506040513d601f19601f82011682018060405250810190610f8691906112d1565b610fc35760405162461bcd60e51b815260206004820152600e60248201526d616c72656164792061637469766560901b6044820152606401610239565b6040516305b0e2cf60e21b8152600060048201527f00000000000000000000000000000000000000000000000000000000000000006001600160a01b0316906316c38b3c90602401610dbb565b80602001516001600160a01b031660008260400151600381106110355761103561134f565b015460408084015190516001600160a01b03909216917fafd632c9b65930c00639fc0284915ae8469aabe2ea36b83c8ca70cc6bf5e03f790600090a48060200151600082604001516003811061108d5761108d61134f565b0180546001600160a01b0319166001600160a01b0392909216919091179055600380546000906110c5906001600160401b0316611365565b91906101000a8154816001600160401b0302191690836001600160401b031602179055505b604051339084907f7271f8b3d48d26ccc839c0f424fe9e12fe4e058108b58c096c078659c7fbadf690600090a3505050565b80356001600160a01b038116811461113357600080fd5b919050565b6000806000806080858703121561114e57600080fd5b84356004811061115d57600080fd5b935061116b6020860161111c565b92506040850135915060608501356001600160401b038116811461118e57600080fd5b939692955090935050565b6000602082840312156111ab57600080fd5b5035919050565b6000602082840312156111c457600080fd5b6111cd8261111c565b9392505050565b634e487b7160e01b600052602160045260246000fd5b6004811061120857634e487b7160e01b600052602160045260246000fd5b9052565b60c0810161121a82896111ea565b6001600160a01b03968716602083015260408201959095529290941660608301526001600160401b03908116608083015290921660a090920191909152919050565b6000806040838503121561126f57600080fd5b50508035926020909101359150565b60208082526010908201526f1bd9999a58d95c881c995c5d5a5c995960821b604082015260600190565b634e487b7160e01b600052601160045260246000fd5b80820180821115610908576109086112a8565b6000602082840312156112e357600080fd5b815180151581146111cd57600080fd5b600060018201611305576113056112a8565b5060010190565b60a0810161131a82886111ea565b6001600160a01b0395909516602082015260408101939093526001600160401b03918216606084015216608090910152919050565b634e487b7160e01b600052603260045260246000fd5b60006001600160401b0382166001600160401b038103611387576113876112a8565b60010192915050565b8481526001600160a01b03841660208201526040810183905281516101208201906113bf9060608401906111ea565b60018060a01b036020840151166080830152604083015160a083015260018060a01b0360608401511660c08301526001600160401b0360808401511660e08301526001600160401b0360a0840151166101008301529594505050505056fea264697066735822122050e56be6af0bc3aa9e66287b939b161e0579fb6c6007c67ca0bdf2733a9791c064736f6c634300081d003360e060405234801561001057600080fd5b506040516111da3803806111da83398101604081905261002f9161016a565b8383600361003d838261026c565b50600461004a828261026c565b505050811580159061005c5750600081115b61009c5760405162461bcd60e51b815260206004820152600d60248201526c1a5b9d985b1a5908185cdcd95d609a1b604482015260640160405180910390fd5b3360805260a09190915260c0525061032a9050565b634e487b7160e01b600052604160045260246000fd5b600082601f8301126100d857600080fd5b81516001600160401b038111156100f1576100f16100b1565b604051601f8201601f19908116603f011681016001600160401b038111828210171561011f5761011f6100b1565b60405281815283820160200185101561013757600080fd5b60005b828110156101565760208186018101518383018201520161013a565b506000918101602001919091529392505050565b6000806000806080858703121561018057600080fd5b84516001600160401b0381111561019657600080fd5b6101a2878288016100c7565b602087015190955090506001600160401b038111156101c057600080fd5b6101cc878288016100c7565b604087015160609097015195989097509350505050565b600181811c908216806101f757607f821691505b60208210810361021757634e487b7160e01b600052602260045260246000fd5b50919050565b601f82111561026757806000526020600020601f840160051c810160208510156102445750805b601f840160051c820191505b818110156102645760008155600101610250565b50505b505050565b81516001600160401b03811115610285576102856100b1565b6102998161029384546101e3565b8461021d565b6020601f8211600181146102cd57600083156102b55750848201515b600019600385901b1c1916600184901b178455610264565b600084815260208120601f198516915b828110156102fd57878501518255602094850194600190920191016102dd565b508482101561031b5786840151600019600387901b60f8161c191681555b50505050600190811b01905550565b60805160a05160c051610e656103756000396000818161022a01526105db015260006102900152600081816101c9015281816103e3015281816104d7015261058a0152610e656000f3fe608060405234801561001057600080fd5b50600436106101215760003560e01c8063355274ea116100ad578063867904b411610071578063867904b4146102b257806395d89b41146102c5578063a9059cbb146102cd578063db006a75146102e0578063dd62ed3e146102f357600080fd5b8063355274ea146102255780635c975abb1461024c5780635f1ff5491461025957806370a0823114610262578063797bec771461028b57600080fd5b806316c38b3c116100f457806316c38b3c1461019f57806318160ddd146101b25780631d143848146101c457806323b872dd14610203578063313ce5671461021657600080fd5b806306fdde03146101265780630713b13914610144578063095ea7b3146101775780630a2719ab1461018a575b600080fd5b61012e61032c565b60405161013b9190610c00565b60405180910390f35b610167610152366004610c6a565b60066020526000908152604090205460ff1681565b604051901515815260200161013b565b610167610185366004610c8c565b6103be565b61019d610198366004610cc6565b6103d8565b005b61019d6101ad366004610cf9565b6104cc565b6002545b60405190815260200161013b565b6101eb7f000000000000000000000000000000000000000000000000000000000000000081565b6040516001600160a01b03909116815260200161013b565b610167610211366004610d14565b61055b565b6040516000815260200161013b565b6101b67f000000000000000000000000000000000000000000000000000000000000000081565b6007546101679060ff1681565b6101b660055481565b6101b6610270366004610c6a565b6001600160a01b031660009081526020819052604090205490565b6101b67f000000000000000000000000000000000000000000000000000000000000000081565b61019d6102c0366004610c8c565b61057f565b61012e610668565b6101676102db366004610c8c565b610677565b61019d6102ee366004610d51565b610685565b6101b6610301366004610d6a565b6001600160a01b03918216600090815260016020908152604080832093909416825291909152205490565b60606003805461033b90610d94565b80601f016020809104026020016040519081016040528092919081815260200182805461036790610d94565b80156103b45780601f10610389576101008083540402835291602001916103b4565b820191906000526020600020905b81548152906001019060200180831161039757829003601f168201915b5050505050905090565b6000336103cc818585610709565b60019150505b92915050565b336001600160a01b037f000000000000000000000000000000000000000000000000000000000000000016146104295760405162461bcd60e51b815260040161042090610dce565b60405180910390fd5b6001600160a01b03821661046d5760405162461bcd60e51b815260206004820152600b60248201526a3d32b937903437b63232b960a91b6044820152606401610420565b6001600160a01b038216600081815260066020908152604091829020805460ff191685151590811790915591519182527f757b78348b54dd08f7942632a4b9ec5cd17bc9fcff8a0a4fc8db14936e544232910160405180910390a25050565b336001600160a01b037f000000000000000000000000000000000000000000000000000000000000000016146105145760405162461bcd60e51b815260040161042090610dce565b6007805460ff19168215159081179091556040519081527f8fb6c181ee25a520cf3dd6565006ef91229fcfe5a989566c2a3b8c115570cec59060200160405180910390a150565b60003361056985828561071b565b61057485858561079a565b506001949350505050565b336001600160a01b037f000000000000000000000000000000000000000000000000000000000000000016146105c75760405162461bcd60e51b815260040161042090610dce565b60008111801561060357506005546105ff907f0000000000000000000000000000000000000000000000000000000000000000610e09565b8111155b6106425760405162461bcd60e51b815260206004820152601060248201526f696e76616c69642069737375616e636560801b6044820152606401610420565b80600560008282546106549190610e1c565b90915550610664905082826107f9565b5050565b60606004805461033b90610d94565b6000336103cc81858561079a565b600081116106c75760405162461bcd60e51b815260206004820152600f60248201526e3d32b937903932b232b6b83a34b7b760891b6044820152606401610420565b6106d1338261082f565b60405181815233907f4896181ff8f4543cc00db9fe9b6fb7e6f032b7eb772c72ab1ec1b4d2e03b93699060200160405180910390a250565b6107168383836001610865565b505050565b6001600160a01b03838116600090815260016020908152604080832093861683529290522054600019811015610794578181101561078557604051637dc7a0d960e11b81526001600160a01b03841660048201526024810182905260448101839052606401610420565b61079484848484036000610865565b50505050565b6001600160a01b0383166107c457604051634b637e8f60e11b815260006004820152602401610420565b6001600160a01b0382166107ee5760405163ec442f0560e01b815260006004820152602401610420565b61071683838361093a565b6001600160a01b0382166108235760405163ec442f0560e01b815260006004820152602401610420565b6106646000838361093a565b6001600160a01b03821661085957604051634b637e8f60e11b815260006004820152602401610420565b6106648260008361093a565b6001600160a01b03841661088f5760405163e602df0560e01b815260006004820152602401610420565b6001600160a01b0383166108b957604051634a1406b160e11b815260006004820152602401610420565b6001600160a01b038085166000908152600160209081526040808320938716835292905220829055801561079457826001600160a01b0316846001600160a01b03167f8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b9258460405161092c91815260200190565b60405180910390a350505050565b60075460ff16156109765760405162461bcd60e51b81526020600482015260066024820152651c185d5cd95960d21b6044820152606401610420565b6001600160a01b03831615806109a457506001600160a01b03831660009081526006602052604090205460ff165b6109e45760405162461bcd60e51b81526020600482015260116024820152701cd95b99195c881c995cdd1c9a58dd1959607a1b6044820152606401610420565b6001600160a01b0382161580610a1257506001600160a01b03821660009081526006602052604090205460ff165b610a555760405162461bcd60e51b81526020600482015260146024820152731c9958da5c1a595b9d081c995cdd1c9a58dd195960621b6044820152606401610420565b336001600160a01b03841614801590610a7657506001600160a01b03831615155b15610ad0573360009081526006602052604090205460ff16610ad05760405162461bcd60e51b81526020600482015260136024820152721bdc195c985d1bdc881c995cdd1c9a58dd1959606a1b6044820152606401610420565b6107168383836001600160a01b038316610b01578060026000828254610af69190610e1c565b90915550610b739050565b6001600160a01b03831660009081526020819052604090205481811015610b545760405163391434e360e21b81526001600160a01b03851660048201526024810182905260448101839052606401610420565b6001600160a01b03841660009081526020819052604090209082900390555b6001600160a01b038216610b8f57600280548290039055610bae565b6001600160a01b03821660009081526020819052604090208054820190555b816001600160a01b0316836001600160a01b03167fddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef83604051610bf391815260200190565b60405180910390a3505050565b602081526000825180602084015260005b81811015610c2e5760208186018101516040868401015201610c11565b506000604082850101526040601f19601f83011684010191505092915050565b80356001600160a01b0381168114610c6557600080fd5b919050565b600060208284031215610c7c57600080fd5b610c8582610c4e565b9392505050565b60008060408385031215610c9f57600080fd5b610ca883610c4e565b946020939093013593505050565b80358015158114610c6557600080fd5b60008060408385031215610cd957600080fd5b610ce283610c4e565b9150610cf060208401610cb6565b90509250929050565b600060208284031215610d0b57600080fd5b610c8582610cb6565b600080600060608486031215610d2957600080fd5b610d3284610c4e565b9250610d4060208501610c4e565b929592945050506040919091013590565b600060208284031215610d6357600080fd5b5035919050565b60008060408385031215610d7d57600080fd5b610d8683610c4e565b9150610cf060208401610c4e565b600181811c90821680610da857607f821691505b602082108103610dc857634e487b7160e01b600052602260045260246000fd5b50919050565b6020808252600b908201526a697373756572206f6e6c7960a81b604082015260600190565b634e487b7160e01b600052601160045260246000fd5b818103818111156103d2576103d2610df3565b808201808211156103d2576103d2610df356fea2646970667358221220225eb984261c24ec89b36b10d9cadf99c644a42b73b097475ec7f6d0002f19ca64736f6c634300081d0033"
+      },
+      "deployedBytecode": {
+        "object": "608060405234801561001057600080fd5b506004361061009e5760003560e01c806381d12c581161006657806381d12c58146101355780638456cb59146101a5578063900cf0cf146101ad57806393cdd68b146101d8578063fc0c546a146101eb57600080fd5b8063323cccf2146100a357806340e58ee5146100c957806361b8ce8c146100de5780636816442d146100e75780636b291d9f1461010a575b600080fd5b6100b66100b1366004611138565b610212565b6040519081526020015b60405180910390f35b6100dc6100d7366004611199565b6107dc565b005b6100b660045481565b6100fa6100f53660046111b2565b6108c6565b60405190151581526020016100c0565b61011d610118366004611199565b61090e565b6040516001600160a01b0390911681526020016100c0565b610193610143366004611199565b600560205260009081526040902080546001820154600283015460039093015460ff8316936001600160a01b036101009094048416938116916001600160401b03600160a01b9092048216911686565b6040516100c09695949392919061120c565b6100dc61092e565b6003546101c0906001600160401b031681565b6040516001600160401b0390911681526020016100c0565b6100dc6101e636600461125c565b610afc565b61011d7f000000000000000000000000000000000000000000000000000000000000000081565b600061021d336108c6565b6102425760405162461bcd60e51b81526004016102399061127e565b60405180910390fd5b42826001600160401b031611801561026f575061026242620151806112be565b826001600160401b031611155b6102a45760405162461bcd60e51b815260206004820152600660248201526565787069727960d01b6044820152606401610239565b60028560038111156102b8576102b86111d4565b03610395576001600160a01b0384161580156102d2575082155b801561035b57507f00000000000000000000000000000000000000000000000000000000000000006001600160a01b0316635c975abb6040518163ffffffff1660e01b8152600401602060405180830381865afa158015610337573d6000803e3d6000fd5b505050506040513d601f19601f8201168201806040525081019061035b91906112d1565b6103905760405162461bcd60e51b8152602060048201526006602482015265726573756d6560d01b6044820152606401610239565b610659565b61ffff846001600160a01b03161180156103b857506001600160a01b0384163014155b80156103f657507f00000000000000000000000000000000000000000000000000000000000000006001600160a01b0316846001600160a01b031614155b61042b5760405162461bcd60e51b81526020600482015260066024820152651d185c99d95d60d21b6044820152606401610239565b600085600381111561043f5761043f6111d4565b036104835760018311156104835760405162461bcd60e51b815260206004820152600b60248201526a656c69676962696c69747960a81b6044820152606401610239565b6001856003811115610497576104976111d4565b036105f0576000831180156105315750604051630713b13960e01b81526001600160a01b0385811660048301527f00000000000000000000000000000000000000000000000000000000000000001690630713b13990602401602060405180830381865afa15801561050d573d6000803e3d6000fd5b505050506040513d601f19601f8201168201806040525081019061053191906112d1565b80156105bc57507f00000000000000000000000000000000000000000000000000000000000000006001600160a01b0316635c975abb6040518163ffffffff1660e01b8152600401602060405180830381865afa158015610596573d6000803e3d6000fd5b505050506040513d601f19601f820116820180604052508101906105ba91906112d1565b155b6105f05760405162461bcd60e51b8152602060048201526005602482015264697373756560d81b6044820152606401610239565b6003856003811115610604576106046111d4565b036106595760038310801561061f575061061d846108c6565b155b6106595760405162461bcd60e51b815260206004820152600b60248201526a1c995c1b1858d95b595b9d60aa1b6044820152606401610239565b600460008154610668906112f3565b91905081905590506040518060c0016040528086600381111561068d5761068d6111d4565b81526001600160a01b03861660208083019190915260408083018790523360608401526001600160401b0380871660808501526003805490911660a0909401939093526000858152600590925290208251815491929091839160ff19909116906001908490811115610701576107016111d4565b021790555060208201518154610100600160a81b0319166101006001600160a01b0392831602178255604080840151600184015560608401516002840180546080870151929094166001600160e01b031990941693909317600160a01b6001600160401b03928316021790925560a0909301516003928301805467ffffffffffffffff191691831691909117905590549151339284927f8655cdb341336ad864c56882ecdd89490918b1a3936239daedb8808914571d6f926107cc928b928b928b928b92169061130c565b60405180910390a3949350505050565b6107e5336108c6565b6108015760405162461bcd60e51b81526004016102399061127e565b6000818152600560205260409020600201546001600160a01b03166108525760405162461bcd60e51b81526020600482015260076024820152663ab735b737bbb760c91b6044820152606401610239565b60008181526005602052604080822080546001600160a81b0319168155600181018390556002810180546001600160e01b0319169055600301805467ffffffffffffffff1916905551339183917f26deca31ff8139a06c52453ce8985d34f7648a6d9af1d283c4063d052c355a0f9190a350565b600080546001600160a01b03838116911614806108f057506001546001600160a01b038381169116145b8061090857506002546001600160a01b038381169116145b92915050565b6000816003811061091e57600080fd5b01546001600160a01b0316905081565b610937336108c6565b6109535760405162461bcd60e51b81526004016102399061127e565b7f00000000000000000000000000000000000000000000000000000000000000006001600160a01b0316635c975abb6040518163ffffffff1660e01b8152600401602060405180830381865afa1580156109b1573d6000803e3d6000fd5b505050506040513d601f19601f820116820180604052508101906109d591906112d1565b15610a135760405162461bcd60e51b815260206004820152600e60248201526d185b1c9958591e481c185d5cd95960921b6044820152606401610239565b6040516305b0e2cf60e21b8152600160048201527f00000000000000000000000000000000000000000000000000000000000000006001600160a01b0316906316c38b3c90602401600060405180830381600087803b158015610a7557600080fd5b505af1158015610a89573d6000803e3d6000fd5b5050600380543393507f4e94554ef384c580430fa390132570d9fbdcf0c6415802a6712a2206007e68139250600090610aca906001600160401b0316611365565b82546001600160401b039182166101009390930a838102920219161790915560405190815260200160405180910390a2565b610b05336108c6565b610b215760405162461bcd60e51b81526004016102399061127e565b600082815260056020526040808220815160c081019092528054829060ff166003811115610b5157610b516111d4565b6003811115610b6257610b626111d4565b815281546001600160a01b03610100909104811660208301526001830154604083015260028301548082166060808501919091526001600160401b03600160a01b909204821660808501526003909401541660a090920191909152908201519192501615801590610be0575060608101516001600160a01b03163314155b610c2c5760405162461bcd60e51b815260206004820152601760248201527f7365636f6e64206f6666696365722072657175697265640000000000000000006044820152606401610239565b60035460a08201516001600160401b039081169116148015610c5a575080608001516001600160401b031642105b610c8e5760405162461bcd60e51b81526020600482015260056024820152647374616c6560d81b6044820152606401610239565b46308483604051602001610ca59493929190611390565b604051602081830303815290604052805190602001208214610cfc5760405162461bcd60e51b815260206004820152601060248201526f0e4cae2eacae6e840dad2e6dac2e8c6d60831b6044820152606401610239565b600083815260056020526040812080546001600160a81b0319168155600181018290556002810180546001600160e01b0319169055600301805467ffffffffffffffff1916905581516003811115610d5657610d566111d4565b03610e315760208101516040808301519051630a2719ab60e01b81526001600160a01b039283166004820152600190911460248201527f000000000000000000000000000000000000000000000000000000000000000090911690630a2719ab906044015b600060405180830381600087803b158015610dd557600080fd5b505af1158015610de9573d6000803e3d6000fd5b50506003805490925060009150610e08906001600160401b0316611365565b91906101000a8154816001600160401b0302191690836001600160401b031602179055506110ea565b600181516003811115610e4657610e466111d4565b03610eea576020810151604080830151905163219e412d60e21b81526001600160a01b037f0000000000000000000000000000000000000000000000000000000000000000169263867904b492610eb3926004016001600160a01b03929092168252602082015260400190565b600060405180830381600087803b158015610ecd57600080fd5b505af1158015610ee1573d6000803e3d6000fd5b505050506110ea565b600281516003811115610eff57610eff6111d4565b03611010577f00000000000000000000000000000000000000000000000000000000000000006001600160a01b0316635c975abb6040518163ffffffff1660e01b8152600401602060405180830381865afa158015610f62573d6000803e3d6000fd5b505050506040513d601f19601f82011682018060405250810190610f8691906112d1565b610fc35760405162461bcd60e51b815260206004820152600e60248201526d616c72656164792061637469766560901b6044820152606401610239565b6040516305b0e2cf60e21b8152600060048201527f00000000000000000000000000000000000000000000000000000000000000006001600160a01b0316906316c38b3c90602401610dbb565b80602001516001600160a01b031660008260400151600381106110355761103561134f565b015460408084015190516001600160a01b03909216917fafd632c9b65930c00639fc0284915ae8469aabe2ea36b83c8ca70cc6bf5e03f790600090a48060200151600082604001516003811061108d5761108d61134f565b0180546001600160a01b0319166001600160a01b0392909216919091179055600380546000906110c5906001600160401b0316611365565b91906101000a8154816001600160401b0302191690836001600160401b031602179055505b604051339084907f7271f8b3d48d26ccc839c0f424fe9e12fe4e058108b58c096c078659c7fbadf690600090a3505050565b80356001600160a01b038116811461113357600080fd5b919050565b6000806000806080858703121561114e57600080fd5b84356004811061115d57600080fd5b935061116b6020860161111c565b92506040850135915060608501356001600160401b038116811461118e57600080fd5b939692955090935050565b6000602082840312156111ab57600080fd5b5035919050565b6000602082840312156111c457600080fd5b6111cd8261111c565b9392505050565b634e487b7160e01b600052602160045260246000fd5b6004811061120857634e487b7160e01b600052602160045260246000fd5b9052565b60c0810161121a82896111ea565b6001600160a01b03968716602083015260408201959095529290941660608301526001600160401b03908116608083015290921660a090920191909152919050565b6000806040838503121561126f57600080fd5b50508035926020909101359150565b60208082526010908201526f1bd9999a58d95c881c995c5d5a5c995960821b604082015260600190565b634e487b7160e01b600052601160045260246000fd5b80820180821115610908576109086112a8565b6000602082840312156112e357600080fd5b815180151581146111cd57600080fd5b600060018201611305576113056112a8565b5060010190565b60a0810161131a82886111ea565b6001600160a01b0395909516602082015260408101939093526001600160401b03918216606084015216608090910152919050565b634e487b7160e01b600052603260045260246000fd5b60006001600160401b0382166001600160401b038103611387576113876112a8565b60010192915050565b8481526001600160a01b03841660208201526040810183905281516101208201906113bf9060608401906111ea565b60018060a01b036020840151166080830152604083015160a083015260018060a01b0360608401511660c08301526001600160401b0360808401511660e08301526001600160401b0360a0840151166101008301529594505050505056fea264697066735822122050e56be6af0bc3aa9e66287b939b161e0579fb6c6007c67ca0bdf2733a9791c064736f6c634300081d0033"
+      }
+    }
+  },
+  "assetAbi": [
+    {
+      "inputs": [
+        {
+          "internalType": "string",
+          "name": "name_",
+          "type": "string"
+        },
+        {
+          "internalType": "string",
+          "name": "symbol_",
+          "type": "string"
+        },
+        {
+          "internalType": "bytes32",
+          "name": "digest",
+          "type": "bytes32"
+        },
+        {
+          "internalType": "uint256",
+          "name": "limit",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "constructor"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "spender",
+          "type": "address"
+        },
+        {
+          "internalType": "uint256",
+          "name": "allowance",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "needed",
+          "type": "uint256"
+        }
+      ],
+      "name": "ERC20InsufficientAllowance",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "sender",
+          "type": "address"
+        },
+        {
+          "internalType": "uint256",
+          "name": "balance",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "needed",
+          "type": "uint256"
+        }
+      ],
+      "name": "ERC20InsufficientBalance",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "approver",
+          "type": "address"
+        }
+      ],
+      "name": "ERC20InvalidApprover",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "receiver",
+          "type": "address"
+        }
+      ],
+      "name": "ERC20InvalidReceiver",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "sender",
+          "type": "address"
+        }
+      ],
+      "name": "ERC20InvalidSender",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "spender",
+          "type": "address"
+        }
+      ],
+      "name": "ERC20InvalidSpender",
+      "type": "error"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "owner",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "spender",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "value",
+          "type": "uint256"
+        }
+      ],
+      "name": "Approval",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "holder",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "bool",
+          "name": "allowed",
+          "type": "bool"
+        }
+      ],
+      "name": "Eligibility",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "bool",
+          "name": "paused",
+          "type": "bool"
+        }
+      ],
+      "name": "PauseChanged",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "holder",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "units",
+          "type": "uint256"
+        }
+      ],
+      "name": "Redeemed",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "from",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "to",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "value",
+          "type": "uint256"
+        }
+      ],
+      "name": "Transfer",
+      "type": "event"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "owner",
+          "type": "address"
+        },
+        {
+          "internalType": "address",
+          "name": "spender",
+          "type": "address"
+        }
+      ],
+      "name": "allowance",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "spender",
+          "type": "address"
+        },
+        {
+          "internalType": "uint256",
+          "name": "value",
+          "type": "uint256"
+        }
+      ],
+      "name": "approve",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "account",
+          "type": "address"
+        }
+      ],
+      "name": "balanceOf",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "cap",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "decimals",
+      "outputs": [
+        {
+          "internalType": "uint8",
+          "name": "",
+          "type": "uint8"
+        }
+      ],
+      "stateMutability": "pure",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "documentHash",
+      "outputs": [
+        {
+          "internalType": "bytes32",
+          "name": "",
+          "type": "bytes32"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "name": "eligible",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "to",
+          "type": "address"
+        },
+        {
+          "internalType": "uint256",
+          "name": "units",
+          "type": "uint256"
+        }
+      ],
+      "name": "issue",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "issued",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "issuer",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "name",
+      "outputs": [
+        {
+          "internalType": "string",
+          "name": "",
+          "type": "string"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "paused",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "units",
+          "type": "uint256"
+        }
+      ],
+      "name": "redeem",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "holder",
+          "type": "address"
+        },
+        {
+          "internalType": "bool",
+          "name": "allowed",
+          "type": "bool"
+        }
+      ],
+      "name": "setEligible",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "bool",
+          "name": "state",
+          "type": "bool"
+        }
+      ],
+      "name": "setPaused",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "symbol",
+      "outputs": [
+        {
+          "internalType": "string",
+          "name": "",
+          "type": "string"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "totalSupply",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "to",
+          "type": "address"
+        },
+        {
+          "internalType": "uint256",
+          "name": "value",
+          "type": "uint256"
+        }
+      ],
+      "name": "transfer",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "from",
+          "type": "address"
+        },
+        {
+          "internalType": "address",
+          "name": "to",
+          "type": "address"
+        },
+        {
+          "internalType": "uint256",
+          "name": "value",
+          "type": "uint256"
+        }
+      ],
+      "name": "transferFrom",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    }
+  ],
+  "creationHash": "0x8656be9d5c94f5ca823f312140c0e20abc4aa945db6660a721bcc8257365bc60"
+}

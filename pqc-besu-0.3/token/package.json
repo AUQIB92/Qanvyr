@@ -1,0 +1,14 @@
+{
+  "name": "pqc-token-lab",
+  "private": true,
+  "scripts": {
+    "test": "node demo.mjs"
+  },
+  "dependencies": {
+    "hardhat": "2.28.6",
+    "ethers": "6.17.0",
+    "solc": "0.8.29",
+    "@openzeppelin/contracts": "5.6.1",
+    "@noble/post-quantum": "0.5.4"
+  }
+}

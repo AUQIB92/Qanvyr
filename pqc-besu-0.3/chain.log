@@ -1,0 +1,56 @@
+2026-12-28 15:56:57.964+0530 | main | INFO  | GenerateBlockchainConfig | Generating 4 nodes keys.
+2026-12-28 15:56:57.966+0530 | main | INFO  | GenerateBlockchainConfig | Generating keypair for node 0.
+2026-12-28 15:56:58.610+0530 | main | INFO  | GenerateBlockchainConfig | Generating keypair for node 1.
+2026-12-28 15:56:58.614+0530 | main | INFO  | GenerateBlockchainConfig | Generating keypair for node 2.
+2026-12-28 15:56:58.616+0530 | main | INFO  | GenerateBlockchainConfig | Generating keypair for node 3.
+2026-12-28 15:56:58.619+0530 | main | INFO  | GenerateBlockchainConfig | Generating QBFT extra data.
+2026-12-28 15:56:58.622+0530 | main | INFO  | GenerateBlockchainConfig | Writing genesis file.
+four validators producing blocks
+0 bad 0 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+1 bad 0 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+2 bad 0 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+3 bad 0 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+0 short 0 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+1 short 0 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+2 short 0 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+3 short 0 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+0 altered 0 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+1 altered 0 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+2 altered 0 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+3 altered 0 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+submit 0 {'jsonrpc': '2.0', 'id': 1, 'result': '0xd3b702e6999e1ca00ceef62fda1f58c40076107f28c54fdc29bc625e0f098932'}
+receipt {'blockHash': '0xf605917066e2a45afdec172c384b50f3c40f495c8717860e5ef309e53b4dd870', 'blockNumber': '0x2', 'contractAddress': None, 'cumulativeGasUsed': '0xe764', 'from': '0x6677d77f4009d157d06dda2732821ef55250a079', 'gasUsed': '0xe764', 'effectiveGasPrice': '0x2da282a9', 'logs': [], 'logsBloom': '0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 'status': '0x1', 'to': '0x1111111111111111111111111111111111111111', 'transactionHash': '0xd3b702e6999e1ca00ceef62fda1f58c40076107f28c54fdc29bc625e0f098932', 'transactionIndex': '0x0', 'type': '0x71'}
+replay {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32001, 'message': 'Nonce too low'}}
+PASS 0 gas 59236 balance 125
+0 bad 1 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+1 bad 1 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+2 bad 1 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+3 bad 1 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+0 short 1 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+1 short 1 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+2 short 1 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+3 short 1 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+0 altered 1 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+1 altered 1 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+2 altered 1 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+3 altered 1 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+submit 1 {'jsonrpc': '2.0', 'id': 1, 'result': '0x0d935fb88fd0d5be23a5d635f48d1d7a17f7b0a4d98126236abf54e846b8ad09'}
+receipt {'blockHash': '0x645e51c0556c19433437a56c2fa1d4ec029e8c5c35148155818d8a858e0b0751', 'blockNumber': '0x3', 'contractAddress': None, 'cumulativeGasUsed': '0x12e70', 'from': '0x19a4197ab652600433582f99f55745686e951f9a', 'gasUsed': '0x12e70', 'effectiveGasPrice': '0x27f3f6a7', 'logs': [], 'logsBloom': '0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 'status': '0x1', 'to': '0x1111111111111111111111111111111111111111', 'transactionHash': '0x0d935fb88fd0d5be23a5d635f48d1d7a17f7b0a4d98126236abf54e846b8ad09', 'transactionIndex': '0x0', 'type': '0x71'}
+replay {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32001, 'message': 'Nonce too low'}}
+PASS 1 gas 77424 balance 250
+0 bad 2 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+1 bad 2 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+2 bad 2 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+3 bad 2 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+0 short 2 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+1 short 2 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+2 short 2 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+3 short 2 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+0 altered 2 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+1 altered 2 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+2 altered 2 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+3 altered 2 {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32002, 'message': 'Invalid signature'}}
+submit 2 {'jsonrpc': '2.0', 'id': 1, 'result': '0x63e76f629d282ddbcb0d107510c2ed23504c28a729afbe60029d380623e61b79'}
+receipt {'blockHash': '0x4f00b96ef308d2d3fa94338f594583dda0543b932e363438477d8ee1527082de', 'blockNumber': '0x4', 'contractAddress': None, 'cumulativeGasUsed': '0x1beb0', 'from': '0x1a6aa948d344015ca87869f210bf51abfb73cef7', 'gasUsed': '0x1beb0', 'effectiveGasPrice': '0x22fc1130', 'logs': [], 'logsBloom': '0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000', 'status': '0x1', 'to': '0x1111111111111111111111111111111111111111', 'transactionHash': '0x63e76f629d282ddbcb0d107510c2ed23504c28a729afbe60029d380623e61b79', 'transactionIndex': '0x0', 'type': '0x71'}
+replay {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32001, 'message': 'Nonce too low'}}
+PASS 2 gas 114352 balance 375

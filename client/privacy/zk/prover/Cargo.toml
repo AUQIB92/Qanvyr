@@ -1,0 +1,10 @@
+[package]
+name = "pq-prover"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+pq-receipt = { path = ".." }
+borsh = "1"
+risc0-zkvm = { version = "=3.2.0", default-features = false, features = ["std", "disable-dev-mode", "prove", "client"] }

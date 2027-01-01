@@ -1,0 +1,33 @@
+hybrid
+2026-12-28 15:48:39.267+0530 | main | INFO  | GenerateBlockchainConfig | Generating 4 nodes keys.
+2026-12-28 15:48:39.271+0530 | main | INFO  | GenerateBlockchainConfig | Generating keypair for node 0.
+2026-12-28 15:48:40.057+0530 | main | INFO  | GenerateBlockchainConfig | Generating keypair for node 1.
+2026-12-28 15:48:40.060+0530 | main | INFO  | GenerateBlockchainConfig | Generating keypair for node 2.
+2026-12-28 15:48:40.063+0530 | main | INFO  | GenerateBlockchainConfig | Generating keypair for node 3.
+2026-12-28 15:48:40.067+0530 | main | INFO  | GenerateBlockchainConfig | Generating QBFT extra data.
+2026-12-28 15:48:40.070+0530 | main | INFO  | GenerateBlockchainConfig | Writing genesis file.
+four validators producing blocks
+0 plain {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32602, 'message': 'Invalid transaction type'}}
+1 plain {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32602, 'message': 'Invalid transaction type'}}
+2 plain {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32602, 'message': 'Invalid transaction type'}}
+3 plain {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32602, 'message': 'Invalid transaction type'}}
+0 badSig {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32602, 'message': 'Invalid transaction type'}}
+1 badSig {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32602, 'message': 'Invalid transaction type'}}
+2 badSig {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32602, 'message': 'Invalid transaction type'}}
+3 badSig {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32602, 'message': 'Invalid transaction type'}}
+0 short {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32602, 'message': 'Invalid transaction type'}}
+1 short {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32602, 'message': 'Invalid transaction type'}}
+2 short {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32602, 'message': 'Invalid transaction type'}}
+3 short {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32602, 'message': 'Invalid transaction type'}}
+0 padding {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32602, 'message': 'Invalid transaction type'}}
+1 padding {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32602, 'message': 'Invalid transaction type'}}
+2 padding {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32602, 'message': 'Invalid transaction type'}}
+3 padding {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32602, 'message': 'Invalid transaction type'}}
+0 altered {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32602, 'message': 'Invalid transaction type'}}
+1 altered {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32602, 'message': 'Invalid transaction type'}}
+2 altered {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32602, 'message': 'Invalid transaction type'}}
+3 altered {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32602, 'message': 'Invalid transaction type'}}
+valid {'jsonrpc': '2.0', 'id': 1, 'result': '0xd8cf4c43e9c250ad32e2fa90b6cf169bcce52d90781f35e43ed39421e62828bc'}
+gas used 221000
+replay {'jsonrpc': '2.0', 'id': 1, 'error': {'code': -32001, 'message': 'Nonce too low'}}
+PASS all nodes, balance 125, sender nonce 1, block 0xd0fc66746e30444f00b25ee3f1b7663d1e937b6a98cf14297362f08e693aad4f

@@ -1,0 +1,46 @@
+{
+  "transport": "process pipes",
+  "liveBesu": false,
+  "report": [
+    {
+      "name": "healthy",
+      "h": 12,
+      "processes": 5,
+      "uniqueSigners": 4,
+      "thresholdMet": true,
+      "bytes": 353775
+    },
+    {
+      "name": "one validator down",
+      "h": 13,
+      "processes": 4,
+      "uniqueSigners": 3,
+      "thresholdMet": true,
+      "bytes": 370444
+    },
+    {
+      "name": "two validators down",
+      "h": 14,
+      "processes": 3,
+      "uniqueSigners": 2,
+      "thresholdMet": false,
+      "bytes": 353775
+    },
+    {
+      "name": "one restored",
+      "h": 15,
+      "processes": 4,
+      "uniqueSigners": 3,
+      "thresholdMet": true,
+      "bytes": 364948
+    },
+    {
+      "name": "all restored",
+      "h": 16,
+      "processes": 5,
+      "uniqueSigners": 4,
+      "thresholdMet": true,
+      "bytes": 353775
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "name": "pqc-besu-client",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test *.test.js v3/*.test.js sdk/*.test.js benchmarks/*.test.mjs benchmarks/scale/*.test.mjs privacy/zk/*.test.mjs",
+    "g0": "node lab.js",
+    "g1": "node lab.js --pq",
+    "offline": "node lab.js --pq --offline",
+    "offline:local": "node lab.js --pq --offline --release-smoke",
+    "g0:smoke": "REPLAY_HEIGHT=12 node lab.js --release-smoke",
+    "g1:smoke": "REPLAY_HEIGHT=12 node lab.js --pq --release-smoke",
+    "preflight": "node loopback.js",
+    "v3:offline": "node v3/offline.js",
+    "v3:offline:local": "node v3/offline.js --local",
+    "v3:smoke": "REPLAY_HEIGHT=12 node lab.js --v3 --release-smoke",
+    "v3:full:local": "node lab.js --v3 --release-lab",
+    "g1:v3": "node lab.js --v3",
+    "v3:offline:full:local": "node v3/offline.js --local --full",
+    "v3:offline:full": "node v3/offline.js --full"
+  },
+  "dependencies": {
+    "ethers": "6.17.0"
+  },
+  "devDependencies": {
+    "hardhat": "2.28.6"
+  }
+}

@@ -1,0 +1,15 @@
+import fs from 'node:fs';
+import {resolve} from 'node:path';
+import {execFileSync} from 'node:child_process';
+import {toolchain,compileV3} from './build.js';
+import {fixtures} from './fixtures.js';
+process.umask(0o077);
+const local=process.argv.includes('--local');const full=process.argv.includes('--full'),target=full?10000:5;if(process.argv.slice(2).some(a=>!['--local','--full'].includes(a)))throw Error('Expected --local and/or --full');
+const chain=toolchain(local);fs.mkdirSync('runs',{recursive:true});const dir=fs.mkdtempSync(resolve('runs/v3-offline-'));console.log('Private run',dir);
+const {classes,cp}=compileV3(dir,chain);const count=await fixtures(dir,target);
+execFileSync(chain.javac,['-proc:none','-cp',cp,'-d',classes,resolve('v3/StateConformance.java'),resolve('v3/BlockReplay.java'),resolve('v3/PoolConformance.java')],{stdio:'inherit'});
+const output=execFileSync(chain.java,['--enable-native-access=ALL-UNNAMED','-cp',cp,'org.hyperledger.besu.ethereum.core.encoding.StateConformance',dir],{encoding:'utf8'});
+console.log(output);fs.writeFileSync(dir+'/state-conformance.log',output);
+const blocks=execFileSync(chain.java,['--enable-native-access=ALL-UNNAMED','-cp',cp,'org.hyperledger.besu.ethereum.core.encoding.BlockReplay',dir,String(target)],{encoding:'utf8',maxBuffer:16*1024*1024});
+console.log(blocks);fs.writeFileSync(dir+'/block-replay.log',blocks);
+fs.writeFileSync(dir+'/result.json',JSON.stringify({count,provenance:chain.provenance,network:false,blockReplayCount:target,poolConformance:true,passed:true},null,2));

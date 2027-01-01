@@ -1,0 +1,134 @@
+diff --git a/consensus/qbft-core/src/main/java/org/hyperledger/besu/consensus/qbft/core/validation/CommitValidator.java b/consensus/qbft-core/src/main/java/org/hyperledger/besu/consensus/qbft/core/validation/CommitValidator.java
+index 3081245..e7d8deb 100644
+--- a/consensus/qbft-core/src/main/java/org/hyperledger/besu/consensus/qbft/core/validation/CommitValidator.java
++++ b/consensus/qbft-core/src/main/java/org/hyperledger/besu/consensus/qbft/core/validation/CommitValidator.java
+@@ -34,6 +34,12 @@ public class CommitValidator {
+ 
+   private static final Logger LOG = LoggerFactory.getLogger(CommitValidator.class);
+ 
++  @FunctionalInterface
++  interface CommitSealVerifier {
++    boolean verify(Address author, CommitPayload payload, Hash commitDigest);
++  }
++
++  private final CommitSealVerifier sealVerifier;
+   private final Collection<Address> validators;
+   private final ConsensusRoundIdentifier targetRound;
+   private final Hash expectedDigest;
+@@ -52,6 +58,16 @@ public class CommitValidator {
+       final ConsensusRoundIdentifier targetRound,
+       final Hash expectedDigest,
+       final Hash expectedCommitDigest) {
++    this(validators, targetRound, expectedDigest, expectedCommitDigest, CommitValidator::verifySeal);
++  }
++
++  CommitValidator(
++      final Collection<Address> validators,
++      final ConsensusRoundIdentifier targetRound,
++      final Hash expectedDigest,
++      final Hash expectedCommitDigest,
++      final CommitSealVerifier sealVerifier) {
++    this.sealVerifier = sealVerifier;
+     this.validators = validators;
+     this.targetRound = targetRound;
+     this.expectedDigest = expectedDigest;
+@@ -100,8 +116,13 @@ public class CommitValidator {
+       return false;
+     }
+ 
++    return sealVerifier.verify(signedPayload.getAuthor(), payload, expectedCommitDigest);
++  }
++
++  private static boolean verifySeal(
++      final Address author, final CommitPayload payload, final Hash commitDigest) {
+     final Address commitSealCreator =
+-        Util.signatureToAddress(payload.getCommitSeal(), expectedCommitDigest);
++        Util.signatureToAddress(payload.getCommitSeal(), commitDigest);
+ 
+     // A crafted Commit can carry a seal that does not recover to an address, for which
+     // Util.signatureToAddress returns null. Reject it rather than dereference null below, which
+@@ -111,12 +132,12 @@ public class CommitValidator {
+       return false;
+     }
+ 
+-    if (!commitSealCreator.equals(signedPayload.getAuthor())) {
++    if (!commitSealCreator.equals(author)) {
+       LOG.info(
+           "{}: Seal was not created by the message transmitter {} was {}",
+           ERROR_PREFIX,
+           commitSealCreator,
+-          signedPayload.getAuthor());
++          author);
+       return false;
+     }
+ 
+diff --git a/consensus/qbft-core/src/test/java/org/hyperledger/besu/consensus/qbft/core/validation/CommitValidatorTest.java b/consensus/qbft-core/src/test/java/org/hyperledger/besu/consensus/qbft/core/validation/CommitValidatorTest.java
+index 20806dc..d17ac3e 100644
+--- a/consensus/qbft-core/src/test/java/org/hyperledger/besu/consensus/qbft/core/validation/CommitValidatorTest.java
++++ b/consensus/qbft-core/src/test/java/org/hyperledger/besu/consensus/qbft/core/validation/CommitValidatorTest.java
+@@ -115,4 +115,65 @@ public class CommitValidatorTest {
+ 
+     assertThat(validator.validate(msg)).isFalse();
+   }
++
++  @Test
++  public void verifiesSealAgainstCommitDigestWhenItDiffersFromProposalDigest() {
++    final Hash commitDigest = Hash.fromHexStringLenient("0x2");
++    final CommitValidator distinctDigests =
++        new CommitValidator(validators.getNodeAddresses(), round, expectedHash, commitDigest);
++    final SECPSignature seal =
++        validators.getNode(0).getNodeKey().sign(Bytes32.wrap(commitDigest.getBytes()));
++    final Commit msg = validators.getMessageFactory(0).createCommit(round, expectedHash, seal);
++
++    assertThat(distinctDigests.validate(msg)).isTrue();
++    assertThat(validator.validate(msg)).isFalse();
++  }
++
++  @Test
++  public void rejectsCommitWhenSealVerifierRejectsTheAuthenticatedAuthor() {
++    final SECPSignature seal =
++        validators.getNode(0).getNodeKey().sign(Bytes32.wrap(expectedCommitHash.getBytes()));
++    final Commit msg = validators.getMessageFactory(0).createCommit(round, expectedHash, seal);
++    final CommitValidator rejecting =
++        new CommitValidator(
++            validators.getNodeAddresses(),
++            round,
++            expectedHash,
++            expectedCommitHash,
++            (author, payload, digest) -> {
++              assertThat(author).isEqualTo(msg.getSignedPayload().getAuthor());
++              assertThat(payload).isSameAs(msg.getSignedPayload().getPayload());
++              assertThat(digest).isEqualTo(expectedCommitHash);
++              return false;
++            });
++
++    assertThat(validator.validate(msg)).isTrue();
++    assertThat(rejecting.validate(msg)).isFalse();
++  }
++
++  @Test
++  public void checksRoundAndDigestBeforeVerifyingSeal() {
++    final SECPSignature seal =
++        validators.getNode(0).getNodeKey().sign(Bytes32.wrap(expectedCommitHash.getBytes()));
++    final CommitValidator guarded =
++        new CommitValidator(
++            validators.getNodeAddresses(),
++            round,
++            expectedHash,
++            expectedCommitHash,
++            (author, payload, digest) -> {
++              throw new AssertionError("Unexpected seal verification");
++            });
++    final Commit wrongRound =
++        validators
++            .getMessageFactory(0)
++            .createCommit(ConsensusRoundHelpers.createFrom(round, 0, 1), expectedHash, seal);
++    final Commit wrongDigest =
++        validators
++            .getMessageFactory(0)
++            .createCommit(round, Hash.fromHexStringLenient("0x2"), seal);
++
++    assertThat(guarded.validate(wrongRound)).isFalse();
++    assertThat(guarded.validate(wrongDigest)).isFalse();
++  }
+ }
