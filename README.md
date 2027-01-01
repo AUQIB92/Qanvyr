@@ -1,6 +1,8 @@
-# Qanvyr
+<h1 align="center">
+  <img src="assets/qanvyr.png" alt="Qanvyr" width="400">
+</h1>
 
-**Post-quantum authentication for permissioned Ethereum networks**
+<p align="center"><strong>Post-quantum authentication for permissioned Ethereum networks</strong></p>
 
 Qanvyr is an independent research project built on [Hyperledger Besu](https://github.com/besu-eth/besu) 26.12.1. It explores how larger post-quantum keys and signatures affect transaction processing, QBFT consensus and network traffic.
 
