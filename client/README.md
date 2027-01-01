@@ -84,7 +84,7 @@ Observed 28 December 2026: 23 Node tests and 20 offline conformance fixtures pas
 Use a normal local Terminal with Node 26 and installed dependencies:
 
 ~~~sh
-cd /path/to/PQB-Post-Quantum-Blockchain/client
+cd /path/to/Qanvyr/client
 bash run-local.sh check
 bash run-local.sh offline
 bash run-local.sh smoke

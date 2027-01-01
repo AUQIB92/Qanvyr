@@ -5,7 +5,7 @@
 Install in your Node 26+ backend.
 
 ```sh
-npm install /path/to/PQB-Post-Quantum-Blockchain/client/sdk/dist/pqc-besu-sdk-0.3.0.tgz ethers@6.17.0
+npm install /path/to/Qanvyr/client/sdk/dist/pqc-besu-sdk-0.3.0.tgz ethers@6.17.0
 ```
 
 Use the PQ provider and signer with the regular ethers v6 contract classes. For this local lab, start the prepared network with `bash run-local.sh pq-start runs/v4-ZCH6ZW` from client/. The first example reads the funded operator account without submitting anything.
@@ -15,7 +15,7 @@ import { Wallet, JsonRpcProvider } from 'pqc-besu-sdk/ethers';
 import { Contract, ContractFactory, parseEther } from 'ethers';
 import { readFile, writeFile } from 'node:fs/promises';
 
-const dir = '/path/to/PQB-Post-Quantum-Blockchain/client/runs/v4-ZCH6ZW';
+const dir = '/path/to/Qanvyr/client/runs/v4-ZCH6ZW';
 const provider = await JsonRpcProvider.fromDirectory(dir);
 const password = (await readFile(dir + '/operator.pass', 'utf8')).trim();
 const signer = await Wallet.fromPem(dir + '/operator.pem', password, provider);
@@ -164,7 +164,7 @@ The example checks the deployment receipt and reads issuer and recipient balance
 ## Install in a backend
 
 ```sh
-npm install /path/to/PQB-Post-Quantum-Blockchain/client/sdk/dist/pqc-besu-sdk-0.3.0.tgz
+npm install /path/to/Qanvyr/client/sdk/dist/pqc-besu-sdk-0.3.0.tgz
 ```
 
 Read-only access needs the public domain from prepared.json. A service without access to the run directory can construct a provider with a trusted domain and URL directly.
@@ -173,7 +173,7 @@ Read-only access needs the public domain from prepared.json. A service without a
 import {PQProvider,PQWallet,PQContract} from 'pqc-besu-sdk';
 import {readFile} from 'node:fs/promises';
 
-const dir='/path/to/PQB-Post-Quantum-Blockchain/client/runs/v4-ZCH6ZW';
+const dir='/path/to/Qanvyr/client/runs/v4-ZCH6ZW';
 const asset=JSON.parse(await readFile(dir+'/erc20/asset.json','utf8'));
 const observer=await PQProvider.fromDirectory(dir,{url:'http://127.0.0.1:18604'});
 console.log('Issuer wei',await observer.balance(asset.sender));
