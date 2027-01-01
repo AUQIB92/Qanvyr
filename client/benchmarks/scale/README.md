@@ -9,8 +9,8 @@ One separate issuer deployed AssetUnits, enrolled the recipient and authorized a
 | Workload | Senders | 1 key per worker, executions/s | 128 keys per worker, executions/s | Median p95 µs, 1 → 128 |
 |---|---:|---:|---:|---:|
 | Native | 1 | 16,377 | 16,842 | 75.83 → 72.12 |
-| Native | 10 | 13,104 | 14,562 | 102.12 → 90.79 |
-| Native | 100 | 10,507 | 14,430 | 114.92 → 91.35 |
+| Native | 10 | 13,103 | 14,562 | 102.12 → 90.79 |
+| Native | 100 | 10,507 | 14,429 | 114.92 → 91.35 |
 | ERC-20 | 1 | 12,939 | 13,342 | 93.17 → 90.81 |
 | ERC-20 | 10 | 9,948 | 11,348 | 131.44 → 117.04 |
 | ERC-20 | 100 | 8,881 | 10,586 | 143.67 → 124.46 |

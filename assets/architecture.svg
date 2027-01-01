@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 470" width="1080" height="470" role="img" aria-labelledby="title desc">
+  <title id="title">Qanvyr permissioned blockchain architecture</title>
+  <desc id="desc">An SDK signs a transaction for a Besu node. Four authorized validators execute transactions and agree on blocks. A non-voting observer syncs the chain. Peer traffic passes through hybrid TLS.</desc>
+  <defs>
+    <linearGradient id="sky" x2="1" y2=".45">
+      <stop stop-color="#0a142b"/><stop offset=".6" stop-color="#10264c"/><stop offset="1" stop-color="#092a36"/>
+    </linearGradient>
+    <linearGradient id="link">
+      <stop stop-color="#699aff"/><stop offset="1" stop-color="#42ebce"/>
+    </linearGradient>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="11" cy="11" r="1" fill="#8fbcff" opacity=".15"/>
+    </pattern>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto">
+      <path d="M0 0L6 3L0 6" fill="none" stroke="#65e4d7" stroke-width="1.3"/>
+    </marker>
+    <g id="validator">
+      <path d="M0-29 25-15V15L0 29 -25 15V-15Z" fill="#133968" stroke="#75baff" stroke-width="2"/>
+      <path d="M-10 0 -3 7 11-8" fill="none" stroke="#64f5d4" stroke-linecap="round" stroke-linejoin="round" stroke-width="4"/>
+    </g>
+    <style>
+      text {font-family:Arial,Helvetica,sans-serif;fill:#f5faff;text-anchor:middle}
+      .label {font-size:15px;letter-spacing:2px;font-weight:bold;fill:#7feada}
+      .name {font-size:23px;font-weight:bold}
+      .sub {font-size:18px;fill:#c0d3eb}
+      .line {fill:none;stroke:#65e4d7;stroke-width:2.5;marker-end:url(#tip)}
+      .icon {fill:none;stroke:#80baff;stroke-width:3;stroke-linejoin:round;stroke-linecap:round}
+    </style>
+  </defs>
+  <rect width="1080" height="470" rx="24" fill="url(#sky)"/>
+  <rect width="1080" height="470" rx="24" fill="url(#dots)"/>
+  <rect x="275" y="28" width="776" height="412" rx="20" fill="#091b36" fill-opacity=".55" stroke="#447294" stroke-dasharray="6 6"/>
+  <text x="663" y="68" class="label">PERMISSIONED NETWORK  ·  GENESIS ROSTER</text>
+  <text x="118" y="68" class="label">APPLICATION</text>
+  <g class="icon" transform="translate(118 166)">
+    <rect x="-38" y="-30" width="76" height="60" rx="9"/>
+    <path d="M-38-13H38M-26-21H-23M-15-21H-12M-12 0L-21 8L-12 16M12 0L21 8L12 16M4-2L-4 18"/>
+  </g>
+  <path d="M184 166H340" class="line"/>
+  <text x="226" y="142" class="sub">RPC</text>
+  <g transform="translate(403 166)" class="icon">
+    <path d="M0-42 38-22V22L0 42 -38 22V-22ZM-38-22 0 0 38-22M0 0V42M-19-32 19-11V4"/>
+  </g>
+  <path d="M466 166H541" class="line"/>
+  <g stroke="url(#link)" stroke-width="2.5" fill="none">
+    <path d="M577 120H710V212H577ZM577 120 710 212M710 120 577 212"/>
+  </g>
+  <use href="#validator" x="577" y="120"/><use href="#validator" x="710" y="120"/>
+  <use href="#validator" x="577" y="212"/><use href="#validator" x="710" y="212"/>
+  <path d="M747 166H866" class="line" stroke-dasharray="7 5"/>
+  <text x="806" y="142" class="sub">Sync</text>
+  <g class="icon" transform="translate(925 166)" style="stroke:#64e5cc">
+    <path d="M-42 0Q0-58 42 0Q0 58-42 0Z"/><circle r="14"/>
+  </g>
+  <g class="name">
+    <text x="118" y="274">Wallet / SDK</text><text x="403" y="274">Besu execution</text>
+    <text x="644" y="274">4 QBFT validators</text><text x="925" y="274">Observer</text>
+  </g>
+  <g class="sub">
+    <text x="118" y="304">Sign type 0x72</text><text x="403" y="304">Check account key</text>
+    <text x="644" y="304">Agree on blocks</text><text x="925" y="304">Verify and replay</text>
+    <text x="118" y="332">ML-DSA-65</text><text x="403" y="332">Execute in the EVM</text>
+    <text x="644" y="332">ML-DSA-65 seals</text><text x="925" y="332">No voting key</text>
+  </g>
+  <rect x="297" y="361" width="732" height="58" rx="12" fill="#123954"/>
+  <path d="M326 390H1000v0.1" stroke="url(#link)" stroke-width="2"/>
+  <rect x="369" y="371" width="588" height="38" fill="#123954"/>
+  <text x="663" y="397" font-size="19" font-weight="bold">Peer links  ·  Hybrid TLS 1.3  ·  ML-DSA identity  ·  RLPx inside</text>
+</svg>
